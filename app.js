@@ -238,7 +238,7 @@ function renderLib(){
   if(last && !q){ c.classList.remove('hide'); c.dataset.id=last.id;
     c.innerHTML=`${coverHTML(last)}<div style="flex:1"><small>Continuar leyendo</small><b>${esc(last.title)}</b><small>${esc(last.author||'')}</small><div class="bar" style="margin-top:10px"><i style="width:${pct(last)}%"></i></div><small style="margin-top:6px">${pct(last)}% leído</small></div>`;
   } else c.classList.add('hide');
-  $('grid').innerHTML=list.map(m=>`<div class="bk" role="button" tabindex="0" data-id="${esc(m.id)}">${coverHTML(m)}<button class="more" data-more="${esc(m.id)}" aria-label="Opciones">${ICON_MORE}</button><div class="t">${esc(m.title)}</div><div class="m"><span class="tag">${m.type==='pdf'?'PDF':'EPUB'}</span>${m.pct?pct(m)+'%':'Nuevo'}</div></div>`).join('');
+  $('grid').innerHTML=list.map(m=>`<div class="bk" role="button" tabindex="0" data-id="${esc(m.id)}">${coverHTML(m)}<button class="more" data-more="${esc(m.id)}" aria-label="Opciones">${ICON_MORE}</button><div class="t">${esc(m.title)}</div><div class="m"><span class="tag">${m.type==='pdf'?'PDF':'EPUB'}</span>${m.ocr==='running'?'Texto '+Math.round(100*(m.ocrDone||0)/(m.pages||1))+'%':(m.pct?pct(m)+'%':'Nuevo')}</div></div>`).join('');
   $('note-local').textContent= mode==='local'&&total? 'Sin cuenta: tus libros solo están en este dispositivo.' : '';
 }
 $('search').oninput=renderLib; $('sort').onchange=()=>{ ls.set('lector-sort',$('sort').value); renderLib(); };
@@ -260,7 +260,8 @@ async function bookMenu(id){
   if(v==='del'){
     const ok=await dialog({title:'¿Eliminar este libro?',html:`<p class="muted">Se borrarán «${esc(m.title)}», su progreso y sus notas${m.driveId?'. El archivo irá a la papelera de tu Google Drive (puedes recuperarlo durante 30 días)':''}.</p>`,buttons:[{label:'Cancelar',value:false},{label:'Eliminar',value:true,cls:'dang'}]});
     if(!ok) return;
-    await idbDelFile(id); await idbDelFile(id+TXTKEY);
+    await idbDelFile(id); await idbDelFile(id+TXTKEY); await idbDelFile(id+':ocr'); if(ocrJob&&ocrJob.id===id) ocrJob.stop=true;
+    if(m.ocrFile&&token){ try{ await api(`/drive/v3/files/${encodeURIComponent(m.ocrFile)}`,{method:'DELETE'}); }catch{} }
     if(m.driveId&&token){ try{ await trashBook(m.driveId); }catch{} }
     saveMeta({id:m.id, driveId:m.driveId||null, title:m.title, deleted:true});
     renderLib(); toast('Libro eliminado');
@@ -321,14 +322,26 @@ async function pdfTextBook(buf){
   let eb=await idbGetFile(key);
   if(eb && cur.tmap) return eb;
   const me=cur;
-  const r=await pdfToEpub(buf.slice(0),(i,n)=>{ if(cur===me) $('loading').textContent=`Preparando modo texto… página ${i} de ${n}`; });
-  if(!r) return null;
+  if(me.ocr==='done' && me.ocrFile && me.tmap && token){
+    try{ $('loading').textContent='Descargando el texto reconocido de tu Drive…'; const b=await (await api(`/drive/v3/files/${encodeURIComponent(me.ocrFile)}?alt=media`)).blob(); const eb2=new Blob([b],{type:'application/epub+zip'}); await idbPutFile(key,eb2); return eb2; }catch{}
+  }
+  if(me.scanned) return 'scanned';
+  const r=await pdfToEpub(buf.slice(0),(i,n)=>{ if(cur===me) $('loading').textContent=`Preparando modo texto… página ${i} de ${n}`; }, me);
+  if(r.scanned){ me.scanned=true; saveMeta(me); return 'scanned'; }
   me.tmap=r.tmap; me.pages=r.pages; saveMeta(me);
   await idbPutFile(key, r.blob);
   return r.blob;
 }
-async function pdfToEpub(buf, onProg){
+async function pdfToEpub(buf, onProg, m){
   const doc=await pdfjsLib.getDocument({data:new Uint8Array(buf)}).promise;
+  const n=doc.numPages;
+  const {pages,chars}=await extractTextPages(doc,onProg);
+  const marks=await outlineMarks(doc);
+  doc.destroy();
+  if(chars/n<60) return {scanned:true};
+  return buildTextEpub(pages,marks,n,m);
+}
+async function extractTextPages(doc,onProg){
   const n=doc.numPages, pages=[]; let chars=0;
   for(let i=1;i<=n;i++){
     const p=await doc.getPage(i), tc=await p.getTextContent();
@@ -349,11 +362,14 @@ async function pdfToEpub(buf, onProg){
     if(onProg&&(i%3===0||i===n)) onProg(i,n);
     p.cleanup();
   }
-  // índice del PDF
+  return {pages,chars};
+}
+async function outlineMarks(doc){
   let marks=[];
   try{ const ol=await doc.getOutline(); if(ol) for(const o of ol){ let d=o.dest; if(typeof d==='string') d=await doc.getDestination(d); if(Array.isArray(d)&&d[0]){ const pi=await doc.getPageIndex(d[0]); marks.push({title:String(o.title||'').trim()||('Página '+(pi+1)), page:pi+1}); } } }catch{}
-  doc.destroy();
-  if(chars/n<60) return null;
+  return marks;
+}
+async function buildTextEpub(pages,marks,n,m){
   // cabeceras y pies repetidos
   const norm=t=>t.toLowerCase().replace(/\d+/g,'#').replace(/\s+/g,' ');
   const freq={}; pages.forEach(L=>{ const seen=new Set(); [L[0],L[1],L[L.length-1],L[L.length-2]].forEach(l=>{ if(l){ const k=norm(l.t); if(!seen.has(k)){ seen.add(k); freq[k]=(freq[k]||0)+1; } } }); });
@@ -403,16 +419,97 @@ async function pdfToEpub(buf, onProg){
   }
   for(let p=1;p<=n;p++) if(!anchored.has(p)) bodies[tmap[p-1]].push(`<span id="p${p}"></span>`);
   // EPUB
-  const z=new JSZip(), title=xesc(cur.title||'Libro');
+  const z=new JSZip(), title=xesc(m.title||'Libro');
   z.file('mimetype','application/epub+zip',{compression:'STORE'});
   z.file('META-INF/container.xml','<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>');
   const items=ch.map((c,i)=>`<item id="c${i}" href="c${i}.xhtml" media-type="application/xhtml+xml"/>`).join('');
   const spine=ch.map((c,i)=>`<itemref idref="c${i}"/>`).join('');
-  z.file('content.opf',`<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">${xesc(cur.id)}</dc:identifier><dc:title>${title}</dc:title><dc:language>es</dc:language><meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>${items}</manifest><spine>${spine}</spine></package>`);
+  z.file('content.opf',`<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">${xesc(m.id)}</dc:identifier><dc:title>${title}</dc:title><dc:language>es</dc:language><meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>${items}</manifest><spine>${spine}</spine></package>`);
   z.file('nav.xhtml',`<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Índice</title></head><body><nav epub:type="toc"><ol>${ch.map((c,i)=>`<li><a href="c${i}.xhtml">${xesc(c.title)}</a></li>`).join('')}</ol></nav></body></html>`);
   ch.forEach((c,i)=>z.file(`c${i}.xhtml`,`<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><title>${xesc(c.title)}</title></head><body>${bodies[i].join('\n')||'<p></p>'}</body></html>`));
   const blob=await z.generateAsync({type:'blob',mimeType:'application/epub+zip'});
   return {blob,tmap,pages:n};
+}
+
+
+/* ---------- OCR para PDF escaneados (Tesseract, en el dispositivo) ---------- */
+let ocrJob=null;
+const BASE=new URL('.',location.href).href.replace(/\/$/,'');
+const SIMD=(()=>{ try{ return WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11])); }catch{ return false; } })();
+function loadScript(src){ return new Promise((res,rej)=>{ if(document.querySelector(`script[data-src="${src}"]`)) return res(); const sc=document.createElement('script'); sc.src=src; sc.dataset.src=src; sc.onload=res; sc.onerror=rej; document.head.appendChild(sc); }); }
+function ocrPct(m){ return Math.round(100*(m.ocrDone||0)/(m.pages||1)); }
+function updateOcrUI(){
+  const m=cur; const b=$('b-view');
+  if(m&&m.type==='pdf'&&!tmode){
+    if(ocrJob&&ocrJob.id===m.id) b.textContent=`Texto ${ocrPct(m)}%`;
+    else b.textContent='Texto';
+  }
+  if(!cur) renderLib();
+}
+async function ocrPrompt(m){
+  if(ocrJob&&ocrJob.id===m.id){
+    const v=await dialog({title:'Reconociendo el texto',html:`<p class="muted">Página ${m.ocrDone||0} de ${m.pages||'?'} (${ocrPct(m)}%). Puedes seguir leyendo mientras tanto; deja la app abierta. Cuando termine, el botón «Texto» abrirá el libro en modo texto.</p>`,buttons:[{label:'Detener',value:'stop',cls:'dang'},{label:'Seguir leyendo',value:null,cls:'pri'}]});
+    if(v==='stop'){ ocrJob.stop=true; toast('Reconocimiento en pausa. Puedes continuarlo cuando quieras.'); }
+    return;
+  }
+  const resume=m.ocrDone>0;
+  const v=await dialog({title:'PDF escaneado',html:`<p class="muted">Este PDF son imágenes de páginas, así que no tiene texto. La app puede <b>reconocer el texto</b> (OCR) en español e inglés, directamente en tu dispositivo y sin enviar nada a ningún sitio.</p><p class="muted">Tarda unos segundos por página${m.pages?` (este tiene ${m.pages})`:''}. Puedes seguir leyendo mientras tanto, con la app abierta. ${resume?`Ya hay ${m.ocrDone} páginas hechas.`:'La primera vez descarga unos 8 MB de diccionarios.'}</p>`,
+    buttons:[{label:'Ahora no',value:null},{label:resume?'Continuar':'Reconocer texto',value:'go',cls:'pri'}]});
+  if(v==='go') startOcr(m);
+}
+async function startOcr(m){
+  if(ocrJob){ if(ocrJob.id!==m.id) toast('Ya se está reconociendo otro libro. Espera a que termine.'); return; }
+  const job={id:m.id,stop:false}; ocrJob=job;
+  let worker=null, doc=null, wl=null;
+  try{
+    const blob=await getFile(m); if(!blob) throw new Error('nofile');
+    m.ocr='running'; saveMeta(m); updateOcrUI();
+    toast('Reconociendo el texto… puedes seguir leyendo.');
+    await loadScript('tesseract.min.js');
+    const core=SIMD?'tesseract-core-simd-lstm.js':'tesseract-core-lstm.js';
+    worker=await Tesseract.createWorker(['spa','eng'],1,{workerPath:BASE+'/worker.min.js',corePath:BASE+'/'+core,langPath:BASE,gzip:true,workerBlobURL:false});
+    doc=await pdfjsLib.getDocument({data:new Uint8Array(await blob.arrayBuffer())}).promise;
+    const n=doc.numPages; m.pages=n;
+    const store=(await idbGetFile(m.id+':ocr'))||{v:1,pages:{}};
+    try{ wl=await navigator.wakeLock.request('screen'); }catch{}
+    for(let i=1;i<=n&&!job.stop;i++){
+      if(store.pages[i]) continue;
+      const p=await doc.getPage(i), vp1=p.getViewport({scale:1}), sc=Math.min(3,1700/vp1.width), vp=p.getViewport({scale:sc});
+      const c=document.createElement('canvas'); c.width=Math.round(vp.width); c.height=Math.round(vp.height);
+      const ctx=c.getContext('2d'); ctx.fillStyle='#fff'; ctx.fillRect(0,0,c.width,c.height);
+      await p.render({canvasContext:ctx,viewport:vp}).promise; p.cleanup();
+      const {data}=await worker.recognize(c);
+      store.pages[i]=(data.lines||[]).filter(l=>{ const t=(l.text||'').trim(); return t&&(l.confidence==null||l.confidence>35)&&(t.length>2||/^\d+$/.test(t)); }).map(l=>({x:l.bbox.x0,xe:l.bbox.x1,y:c.height-l.bbox.y1,h:Math.max(1,l.bbox.y1-l.bbox.y0),t:l.text.replace(/\s+/g,' ').trim()}));
+      c.width=c.height=0;
+      await idbPutFile(m.id+':ocr',store);
+      m.ocrDone=Object.keys(store.pages).length;
+      if(i%5===0||i===n) saveMeta(m); else metas[m.id]=m;
+      updateOcrUI();
+    }
+    if(job.stop){ m.ocr='paused'; saveMeta(m); }
+    else{
+      const marks=await outlineMarks(doc);
+      const pages=[]; for(let i=1;i<=n;i++) pages.push(store.pages[i]||[]);
+      const r=await buildTextEpub(pages,marks,n,m);
+      await idbPutFile(m.id+TXTKEY,r.blob);
+      m.tmap=r.tmap; m.ocr='done'; saveMeta(m);
+      toast(`«${m.title}» ya se puede leer en modo texto`);
+      if(mode==='google'&&token){ try{ m.ocrFile=await uploadAppData('ocr_'+m.id+'.epub',r.blob); saveMeta(m); }catch{} }
+    }
+  }catch(e){
+    m.ocr='paused'; saveMeta(m);
+    toast(e&&e.message==='nofile'?'No se encuentra el archivo del libro en este dispositivo.':'No se pudo continuar el reconocimiento de texto. Comprueba tu conexión la primera vez e inténtalo de nuevo.');
+  }finally{
+    try{ if(worker) await worker.terminate(); }catch{}
+    try{ if(doc) doc.destroy(); }catch{}
+    try{ if(wl) wl.release(); }catch{}
+    ocrJob=null; updateOcrUI(); renderLib();
+  }
+}
+async function uploadAppData(name,blob){
+  const bnd='lector'+Date.now(), meta=JSON.stringify({name,parents:['appDataFolder']});
+  const body=new Blob([`--${bnd}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${bnd}\r\nContent-Type: ${blob.type||'application/octet-stream'}\r\n\r\n`,blob,`\r\n--${bnd}--`]);
+  return (await (await api('/upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+bnd},body})).json()).id;
 }
 
 /* ---------- lector ---------- */
@@ -439,12 +536,13 @@ async function renderCurrent(target){
     if(m.type==='pdf' && m.view==='text'){
       const r=await pdfTextBook(curBuf);
       if(cur!==m) return;
-      if(!r){ m.view='page'; saveMeta(m); toast('Este PDF parece escaneado (imágenes): el modo texto no está disponible.'); tmode=false; await openPdf(curBuf.slice(0)); }
+      if(r==='scanned'){ m.view='page'; saveMeta(m); tmode=false; await openPdf(curBuf.slice(0)); $('loading').classList.add('hide'); updateOcrUI(); ocrPrompt(m); return; }
       else { tmode=true; await openEpub(await r.arrayBuffer(), target); }
     } else if(m.type==='pdf'){ tmode=false; await openPdf(curBuf.slice(0), target); if(!m.view&&!ls.get('lector-tip-txt',false)){ ls.set('lector-tip-txt',true); toast('Consejo: toca el centro y pulsa «Texto» para leer este PDF con letra ajustable.'); } }
     else { tmode=false; await openEpub(curBuf.slice(0)); }
     $('b-view').textContent= tmode?'Página':'Texto';
     $('b-view').setAttribute('aria-label', tmode?'Ver página original del PDF':'Leer el PDF en modo texto');
+    updateOcrUI();
     $('loading').classList.add('hide');
   }catch(e){ $('loading').classList.remove('hide'); $('loading').textContent='No se pudo abrir el libro. Puede que tenga DRM, contraseña o esté dañado.'; showChrome(); }
 }
@@ -647,7 +745,7 @@ async function editHl(id){
 }
 
 /* ajustes */
-$('b-view').onclick=()=>{ hideChrome(); switchView(tmode?'page':'text'); };
+$('b-view').onclick=()=>{ const m=cur; if(!m) return; if(!tmode && m.scanned && m.ocr!=='done') return ocrPrompt(m); hideChrome(); switchView(tmode?'page':'text'); };
 $('b-set').onclick=()=>{ $('sheet-nav').classList.add('hide'); $('sheet-set').classList.remove('hide'); renderSet(); };
 function renderSet(){
   const sw=Object.entries(THEMES).map(([k,[bg,fg]])=>`<button class="sw" style="background:${bg};color:${fg};border:1px solid #8884" data-k="theme" data-v="${k}" aria-pressed="${S.theme===k}">${{white:'Blanco',sepia:'Sepia',night:'Noche',black:'Negro'}[k]}</button>`).join('');
@@ -676,5 +774,7 @@ $('set-body').addEventListener('click',e=>{
   else if(mode==='google') setSync('Toca para conectar con tu Google Drive','Conectar con Google');
   if('serviceWorker' in navigator){ try{ navigator.serviceWorker.register('sw.js'); }catch{} }
   initAuth();
+  const pend=Object.values(metas).find(m=>m.ocr==='running'&&!m.deleted);
+  if(pend) setTimeout(async()=>{ if(await idbGetFile(pend.id)){ toast(`Continuando el reconocimiento de texto de «${pend.title}»`); startOcr(pend); } else { pend.ocr='paused'; saveMeta(pend); } },1500);
 })();
 }
