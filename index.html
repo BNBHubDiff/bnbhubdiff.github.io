@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mi lector</title>
+<meta name="description" content="Tu lector de libros EPUB y PDF, con tu biblioteca guardada en tu Google Drive.">
+<meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=Inter:wght@400;500;600&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121212);--ink:light-dark(#141414,#ececec);--mute:light-dark(#6b6b6b,#9a9a9a);--line:light-dark(#e6e6e6,#2a2a2a);--card:light-dark(#f5f5f4,#1c1c1c);--acc:#e8730c;--sat:env(safe-area-inset-top);--sab:env(safe-area-inset-bottom)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;min-height:44px;min-width:44px;border-radius:10px}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+h1,h2,h3{font-family:Literata,Georgia,serif;font-weight:600;line-height:1.1;margin:0}
+.hide{display:none!important}
+svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- ============ BIBLIOTECA ============ -->
+<style>
+#lib{max-width:1100px;margin:0 auto;padding:calc(var(--sat) + 14px) 18px calc(var(--sab) + 90px)}
+#top{display:flex;align-items:center;gap:8px}
+#top h1{font-size:34px;flex:1}
+#search{width:100%;margin:14px 0 6px;padding:11px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);font-size:16px}
+#cont{display:flex;gap:16px;align-items:center;margin:18px 0 8px;padding:16px;border-radius:16px;background:var(--card);text-align:start;width:100%}
+#cont .cv{width:84px;flex:none}
+#cont small{color:var(--mute);display:block;font-size:13px}
+#cont b{font-family:Literata,serif;font-size:20px;display:block;margin:2px 0 4px;line-height:1.15}
+.bar{height:4px;background:var(--line);border-radius:2px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ink)}
+#bar-row{display:flex;align-items:center;justify-content:space-between;margin:22px 0 10px;gap:10px}
+#bar-row h2{font-size:20px}
+#sort{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px 10px;font-size:14px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:22px 16px}
+.bk{display:block;text-align:start;padding:0;position:relative;min-height:0}
+.cv{aspect-ratio:2/3;border-radius:4px 8px 8px 4px;overflow:hidden;background:#ddd;box-shadow:0 1px 2px rgba(0,0,0,.18),0 6px 16px rgba(0,0,0,.10);position:relative}
+.cv img{width:100%;height:100%;object-fit:cover;display:block}
+.gen{position:absolute;inset:0;padding:12% 10%;display:flex;flex-direction:column;justify-content:space-between;color:#fff;font-family:Literata,serif}
+.gen b{font-size:15px;line-height:1.15;font-weight:600}.gen span{font:12px Inter,sans-serif;opacity:.85}
+.bk .t{font-size:14px;font-weight:500;margin-top:8px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.bk .m{font-size:12px;color:var(--mute);margin-top:2px;display:flex;gap:6px;align-items:center}
+.tag{font-size:10px;font-weight:600;border:1px solid var(--line);border-radius:4px;padding:0 4px;color:var(--mute)}
+.more{position:absolute;top:4px;right:4px;background:rgba(0,0,0,.55);color:#fff;width:32px;height:32px;min-width:32px;min-height:32px;border-radius:50%;display:grid;place-items:center}
+.more svg{width:18px;height:18px}
+#empty{text-align:center;padding:60px 10px;color:var(--mute)}
+#empty h2{color:var(--ink);font-size:26px;margin:18px 0 8px}
+#empty .shelf{width:min(320px,80%);margin:0 auto;display:flex;align-items:flex-end;gap:6px;height:120px;border-bottom:3px solid var(--ink);padding:0 10px}
+#empty .shelf i{flex:1;background:var(--ink);border-radius:2px 2px 0 0}
+#fab{position:fixed;right:18px;bottom:calc(var(--sab) + 18px);background:var(--ink);color:var(--bg);border-radius:28px;padding:0 20px 0 16px;height:54px;display:flex;align-items:center;gap:8px;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.22);z-index:5}
+#drive-row{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:26px;font-size:13px;color:var(--mute);text-align:center}
+#drive-btn{border:1px solid var(--line);padding:0 14px;font-weight:600;color:var(--ink)}
+#btn-acct{padding:0}#acct-av{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--card);border:1px solid var(--line);font-weight:600;overflow:hidden;background-size:cover;background-position:center}
+#welcome{position:fixed;inset:0;z-index:40;background:var(--bg);display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:calc(var(--sat) + 30px) 28px calc(var(--sab) + 30px)}
+#welcome h1{font-size:44px;margin:26px 0 10px}#welcome p{color:var(--mute);max-width:340px;margin:0 auto 26px}
+#welcome .shelf{width:220px;display:flex;align-items:flex-end;gap:6px;height:110px;border-bottom:3px solid var(--ink);padding:0 10px}
+#welcome .shelf i{flex:1;background:var(--ink);border-radius:2px 2px 0 0}#welcome .shelf i:nth-child(3){background:var(--acc)}
+.gbtn{display:inline-flex;align-items:center;gap:12px;background:var(--ink);color:var(--bg);font-weight:600;padding:0 22px;height:52px;border-radius:26px;font-size:16px}
+.gbtn svg{width:20px;height:20px;background:#fff;border-radius:50%;padding:2px}
+.lnk{color:var(--mute);text-decoration:underline;margin-top:14px;font-size:14px}
+#welcome small{position:absolute;bottom:calc(var(--sab) + 16px);left:0;right:0;color:var(--mute);font-size:12px;padding:0 20px}
+#note-local{font-size:12px;color:var(--mute);margin-top:28px;text-align:center}
+</style>
+<main id="lib">
+  <div id="top">
+    <h1>Mi biblioteca</h1>
+    <button id="btn-acct" aria-label="Cuenta"><span id="acct-av"></span></button>
+    <button id="btn-theme" aria-label="Cambiar tema de la app"><svg class="i" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+  </div>
+  <input id="search" type="search" placeholder="Buscar por título o autor" aria-label="Buscar libros">
+  <button id="cont" class="hide"></button>
+  <div id="bar-row">
+    <h2 id="count">Libros</h2>
+    <select id="sort" aria-label="Ordenar">
+      <option value="recent">Leídos recientemente</option>
+      <option value="added">Añadidos recientemente</option>
+      <option value="title">Título A–Z</option>
+      <option value="author">Autor A–Z</option>
+    </select>
+  </div>
+  <div id="grid"></div>
+  <div id="empty" class="hide">
+    <div class="shelf"><i style="height:70%"></i><i style="height:92%"></i><i style="height:60%;opacity:.5"></i><i style="height:84%"></i><i style="height:75%;opacity:.5"></i><i style="height:96%"></i></div>
+    <h2>Tu estantería está vacía</h2>
+    <p>Añade tus libros en EPUB o PDF (sin DRM) con el botón de abajo.</p>
+  </div>
+  <div id="drive-row"><span id="drive-st"></span><button id="drive-btn" class="hide">Conectar con Google</button></div>
+  <p id="note-local"></p>
+</main>
+<section id="welcome" class="hide">
+  <div class="shelf"><i style="height:70%"></i><i style="height:92%"></i><i style="height:80%"></i><i style="height:60%;opacity:.5"></i><i style="height:96%"></i></div>
+  <h1>Mi lector</h1>
+  <p>Guarda tus libros EPUB y PDF en tu Google Drive y sigue leyendo en cualquier dispositivo, justo donde lo dejaste.</p>
+  <button class="gbtn" id="w-login"><svg viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.9 6.2C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.6c0-1.6-.1-3.1-.4-4.6H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17z"/><path fill="#FBBC05" d="M10.5 28.6c-.5-1.5-.8-3-.8-4.6s.3-3.1.8-4.6l-7.9-6.2C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.8l7.9-6.2z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.3 0-11.6-4.2-13.5-10l-7.9 6.2C6.6 42.6 14.6 48 24 48z"/></svg>Iniciar sesión con Google</button>
+  <button class="lnk" id="w-local">Usar sin cuenta (solo en este dispositivo)</button>
+  <small>La app solo puede ver los archivos que ella misma guarda en tu Drive.</small>
+</section>
+<button id="fab"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Añadir libro</button>
+<input id="file" type="file" accept=".epub,.pdf,application/epub+zip,application/pdf" multiple class="hide">
+
+<!-- ============ LECTOR ============ -->
+<style>
+#rd{position:fixed;inset:0;z-index:10;background:var(--pg);color:var(--pi);--pg:#fff;--pi:#141414;--pm:#777}
+#rd.sepia{--pg:#f4ecd8;--pi:#3b2f1e;--pm:#8a7a60}
+#rd.night{--pg:#1b1b1b;--pi:#d6d6d6;--pm:#888}
+#rd.black{--pg:#000;--pi:#bdbdbd;--pm:#777}
+#stage{position:absolute;left:var(--mx,24px);right:var(--mx,24px);top:calc(var(--sat) + 44px);bottom:calc(var(--sab) + 40px)}
+#pdfwrap{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:auto}
+#pdfwrap canvas{max-width:100%;box-shadow:0 1px 6px rgba(0,0,0,.15)}
+#rd.night #pdfwrap canvas,#rd.black #pdfwrap canvas{filter:invert(.88) hue-rotate(180deg)}
+#rd-head,#rd-foot{position:absolute;left:0;right:0;display:flex;align-items:center;color:var(--pm);font-size:12px;padding:0 14px}
+#rd-head{top:0;padding-top:var(--sat);height:calc(var(--sat) + 40px)}
+#rd-head span{flex:1;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#rd-foot{bottom:0;padding-bottom:var(--sab);height:calc(var(--sab) + 36px);justify-content:space-between}
+.tz{position:absolute;top:calc(var(--sat) + 44px);bottom:calc(var(--sab) + 40px);width:22%;z-index:2}
+#tz-l{left:0}#tz-r{right:0}
+#chrome{position:absolute;inset:0;z-index:4;pointer-events:none}
+#chrome>*{pointer-events:auto}
+#tb{position:absolute;top:0;left:0;right:0;padding:calc(var(--sat) + 4px) 6px 6px;display:flex;align-items:center;gap:2px;background:var(--pg);border-bottom:1px solid color-mix(in srgb,var(--pi) 12%,transparent);color:var(--pi)}
+#tb b{flex:1;font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6px}
+#bb{position:absolute;bottom:0;left:0;right:0;padding:12px 18px calc(var(--sab) + 12px);background:var(--pg);border-top:1px solid color-mix(in srgb,var(--pi) 12%,transparent);color:var(--pi)}
+#bb .row{display:flex;justify-content:space-between;font-size:13px;color:var(--pm);margin-bottom:6px}
+#slider{width:100%;accent-color:var(--pi);height:28px}
+#loading{position:absolute;inset:0;display:grid;place-items:center;color:var(--pm);z-index:3;font-size:14px;text-align:center;padding:20px}
+/* panel */
+.sheet{position:absolute;left:0;right:0;bottom:0;max-height:82%;background:var(--pg);color:var(--pi);border-radius:18px 18px 0 0;box-shadow:0 -10px 40px rgba(0,0,0,.25);z-index:6;display:flex;flex-direction:column;padding-bottom:var(--sab)}
+.sheet header{display:flex;align-items:center;padding:8px 8px 0 18px;gap:6px}
+.sheet header h3{flex:1;font-size:20px}
+.sheet .body{overflow:auto;padding:8px 18px 18px}
+.tabs{display:flex;gap:6px;padding:8px 18px 0}
+.tabs button{flex:1;border:1px solid color-mix(in srgb,var(--pi) 18%,transparent);font-size:14px;font-weight:500}
+.tabs button[aria-selected=true]{background:var(--pi);color:var(--pg);border-color:var(--pi)}
+.toc a,.hl{display:block;padding:12px 0;border-bottom:1px solid color-mix(in srgb,var(--pi) 10%,transparent);color:inherit;text-decoration:none;cursor:pointer}
+.toc a.sub{padding-left:16px;font-size:14px}
+.hl q{font-family:Literata,serif;display:block;quotes:none;padding-left:10px;border-left:4px solid var(--c)}
+.hl .nt{font-size:14px;margin-top:6px;color:var(--pm)}
+.hl .act{display:flex;gap:4px;margin-top:4px}.hl .act button{font-size:13px;color:var(--pm);min-height:36px;padding:0 8px}
+.set h4{font:600 13px Inter,sans-serif;color:var(--pm);margin:18px 0 8px}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{flex:1;border:1px solid color-mix(in srgb,var(--pi) 18%,transparent);padding:6px 10px}
+.seg button[aria-pressed=true]{border:2px solid var(--acc)}
+.sw{width:100%;height:44px;border-radius:10px}
+.muted{color:var(--pm);font-size:14px}
+/* selection popup */
+#pop{position:absolute;z-index:7;background:#222;color:#fff;border-radius:14px;padding:6px;display:flex;gap:4px;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+#pop .dot{width:30px;height:30px;min-width:30px;min-height:30px;border-radius:50%;border:2px solid #fff}
+#pop .tx{color:#fff;font-size:14px;padding:0 10px}
+/* dialogs */
+.dlg{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:20px}
+.dlg>div{background:var(--bg);color:var(--ink);border-radius:16px;padding:20px;width:min(420px,100%)}
+.dlg h3{font-size:20px;margin-bottom:8px}
+.dlg textarea{width:100%;min-height:110px;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:16px;background:var(--card)}
+.dlg .btns{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.dlg .btns button{padding:0 16px;font-weight:600}
+.pri{background:var(--ink);color:var(--bg)}.dang{background:#c62828;color:#fff}
+#toast{position:fixed;left:50%;bottom:calc(var(--sab) + 90px);transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;z-index:30;max-width:90vw;text-align:center}
+</style>
+<section id="rd" class="hide" aria-label="Lector">
+  <div id="rd-head"><span id="rd-title"></span></div>
+  <div id="stage"><div id="epub" style="position:absolute;inset:0"></div><div id="pdfwrap" class="hide"><canvas id="pdfc"></canvas></div></div>
+  <div id="rd-foot"><span id="rd-loc"></span><span id="rd-pct"></span></div>
+  <div id="loading">Abriendo libro…</div>
+  <div id="chrome" class="hide">
+    <div id="tb">
+      <button id="b-back" aria-label="Volver a la biblioteca"><svg class="i" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+      <b id="tb-title"></b>
+      <button id="b-mark" aria-label="Nota en esta página"><svg class="i" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg></button>
+      <button id="b-nav" aria-label="Índice y notas"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
+      <button id="b-set" aria-label="Ajustes de lectura" style="font:600 17px Literata,serif">Aa</button>
+    </div>
+    <div id="bb">
+      <div class="row"><span id="bb-loc"></span><span id="bb-pct"></span></div>
+      <input id="slider" type="range" min="0" max="1000" value="0" aria-label="Posición en el libro">
+    </div>
+  </div>
+  <div id="pop" class="hide"></div>
+  <div id="sheet-nav" class="sheet hide">
+    <header><h3>Contenido</h3><button data-close aria-label="Cerrar">✕</button></header>
+    <div class="tabs" role="tablist"><button id="tab-toc" role="tab" aria-selected="true">Índice</button><button id="tab-hl" role="tab" aria-selected="false">Notas y subrayados</button></div>
+    <div class="body" id="nav-body"></div>
+  </div>
+  <div id="sheet-set" class="sheet hide">
+    <header><h3>Lectura</h3><button data-close aria-label="Cerrar">✕</button></header>
+    <div class="body set" id="set-body"></div>
+  </div>
+</section>
+
+<div id="dlg" class="dlg hide"><div><h3 id="dlg-h"></h3><div id="dlg-b"></div><div class="btns" id="dlg-btns"></div></div></div>
+<div id="toast" class="hide"></div>
+
+<script src="https://accounts.google.com/gsi/client" async></script>
+<script src="jszip.min.js"></script>
+<script src="epub.min.js"></script>
+<script src="pdf.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
