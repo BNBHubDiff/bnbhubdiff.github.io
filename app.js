@@ -3,6 +3,7 @@
 const CLIENT_ID = '151519719661-i88orqe4p851ed296791v31nrtc2grk4.apps.googleusercontent.com';
 const SCOPES = 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.appdata';
 const FOLDER = 'Mi lector', LIBFILE = 'library.json';
+const API_KEY = 'AIzaSyCdbrRqwqdmyFHTazhKCDiYPeZc5VQ5Hb4', APP_ID = '151519719661'; // clave de navegador para Google Picker (pública, limitada a este dominio)
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -258,30 +259,42 @@ async function bookMenu(id){
     if(t&&t.trim()){ m.title=t.trim().slice(0,200); saveMeta(m); renderLib(); }
   }
   if(v==='del'){
-    const ok=await dialog({title:'¿Eliminar este libro?',html:`<p class="muted">Se borrarán «${esc(m.title)}», su progreso y sus notas${m.driveId?'. El archivo irá a la papelera de tu Google Drive (puedes recuperarlo durante 30 días)':''}.</p>`,buttons:[{label:'Cancelar',value:false},{label:'Eliminar',value:true,cls:'dang'}]});
+    const ok=await dialog({title:'¿Eliminar este libro?',html:`<p class="muted">Se borrarán «${esc(m.title)}», su progreso y sus notas${m.imported?'. El archivo original seguirá en tu Google Drive':m.driveId?'. El archivo irá a la papelera de tu Google Drive (puedes recuperarlo durante 30 días)':''}.</p>`,buttons:[{label:'Cancelar',value:false},{label:'Eliminar',value:true,cls:'dang'}]});
     if(!ok) return;
     await idbDelFile(id); await idbDelFile(id+TXTKEY); await idbDelFile(id+':ocr'); if(ocrJob&&ocrJob.id===id) ocrJob.stop=true;
     if(m.ocrFile&&token){ try{ await api(`/drive/v3/files/${encodeURIComponent(m.ocrFile)}`,{method:'DELETE'}); }catch{} }
-    if(m.driveId&&token){ try{ await trashBook(m.driveId); }catch{} }
+    if(m.driveId&&token&&!m.imported){ try{ await trashBook(m.driveId); }catch{} }
     saveMeta({id:m.id, driveId:m.driveId||null, title:m.title, deleted:true});
     renderLib(); toast('Libro eliminado');
   }
 }
 
 /* ---------- añadir libros ---------- */
-$('fab').onclick=()=>$('file').click();
+$('fab').onclick=async()=>{
+  if(mode!=='google'||!API_KEY) return $('file').click();
+  const v=await dialog({title:'Añadir libro',html:'<p class="muted">Elige libros EPUB o PDF de tu Google Drive (de cualquier carpeta) o súbelos desde este dispositivo.</p>',buttons:[{label:'Cancelar',value:null},{label:'De este dispositivo',value:'dev'},{label:'De Google Drive',value:'drive',cls:'pri'}]});
+  if(v==='dev') $('file').click(); else if(v==='drive') pickFromDrive();
+};
 $('file').onchange=async e=>{
   const files=[...e.target.files]; e.target.value='';
   for(const f of files){ try{ await addFile(f); }catch{ toast('No se pudo leer «'+f.name+'»'); } }
   renderLib();
 };
+const bookType=(name,mime)=>{ name=String(name||'').toLowerCase(); return name.endsWith('.pdf')||mime==='application/pdf'?'pdf':name.endsWith('.epub')||mime==='application/epub+zip'?'epub':null; };
 async function addFile(f){
-  const name=f.name.toLowerCase();
-  const type= name.endsWith('.pdf')||f.type==='application/pdf' ? 'pdf' : name.endsWith('.epub')||f.type==='application/epub+zip' ? 'epub' : null;
+  const type=bookType(f.name,f.type);
   if(!type){ toast('Solo EPUB o PDF: «'+f.name+'»'); return; }
   toast('Añadiendo «'+f.name+'»…');
-  const buf=await f.arrayBuffer();
-  const m={id:uid8(), type, title:f.name.replace(/\.(epub|pdf)$/i,''), author:'', added:Date.now(), opened:0, pct:0, loc:null, hls:[], size:f.size};
+  const m=await makeBook(await f.arrayBuffer(), f.name, type, {size:f.size});
+  const blob=await idbGetFile(m.id);
+  if(mode==='google'){
+    if(!token){ toast('«'+m.title+'» añadido. Se subirá a Drive al conectar con Google.'); setSync('Hay libros sin subir a tu Drive','Conectar con Google'); return; }
+    try{ toast('Subiendo «'+m.title+'» a tu Drive…'); m.driveId=await uploadBook(blob, fileName(m)); saveMeta(m); toast('«'+m.title+'» guardado en tu Drive'); }
+    catch(e){ toast(e&&e.needsLogin?'Conecta con Google para subir el libro.':'No se pudo subir a Drive; se reintentará más tarde.'); }
+  } else toast('«'+m.title+'» añadido');
+}
+async function makeBook(buf, fname, type, extra){
+  const m={id:uid8(), type, title:String(fname).replace(/\.(epub|pdf)$/i,''), author:'', added:Date.now(), opened:0, pct:0, loc:null, hls:[], ...extra};
   try{
     if(type==='epub'){
       const bk=ePub(buf.slice(0)); const md=await bk.loaded.metadata;
@@ -298,11 +311,44 @@ async function addFile(f){
   const blob=new Blob([buf],{type:type==='pdf'?'application/pdf':'application/epub+zip'});
   await idbPutFile(m.id, blob);
   saveMeta(m); renderLib();
-  if(mode==='google'){
-    if(!token){ toast('«'+m.title+'» añadido. Se subirá a Drive al conectar con Google.'); setSync('Hay libros sin subir a tu Drive','Conectar con Google'); return; }
-    try{ toast('Subiendo «'+m.title+'» a tu Drive…'); m.driveId=await uploadBook(blob, fileName(m)); saveMeta(m); toast('«'+m.title+'» guardado en tu Drive'); }
-    catch(e){ toast(e&&e.needsLogin?'Conecta con Google para subir el libro.':'No se pudo subir a Drive; se reintentará más tarde.'); }
-  } else toast('«'+m.title+'» añadido');
+  return m;
+}
+
+/* ---------- importar desde Google Drive (Google Picker) ---------- */
+let pickerReady=null;
+function loadPicker(){ if(!pickerReady) pickerReady=loadScript('https://apis.google.com/js/api.js').then(()=>new Promise((r,j)=>gapi.load('picker',{callback:r,onerror:j}))); return pickerReady; }
+async function pickFromDrive(){
+  if(mode!=='google'){ const v=await dialog({title:'Importar desde Google Drive',html:'<p class="muted">Para elegir libros de tu Drive tienes que iniciar sesión con Google.</p>',buttons:[{label:'Cancelar',value:null},{label:'Iniciar sesión',value:'in',cls:'pri'}]}); if(v!=='in'||!(await signIn(true))) return; }
+  if(!token && !(await signIn(false))) return;
+  if(!API_KEY){ toast('La importación desde Drive aún no está configurada.'); return; }
+  try{ await loadPicker(); }catch{ toast('No se pudo abrir Google Drive. Revisa tu conexión.'); return; }
+  const P=google.picker;
+  const view=new P.DocsView(P.ViewId.DOCS).setMimeTypes('application/pdf,application/epub+zip,application/octet-stream').setIncludeFolders(true).setSelectFolderEnabled(false).setMode(P.DocsViewMode.LIST);
+  const picker=new P.PickerBuilder()
+    .addView(view)
+    .enableFeature(P.Feature.MULTISELECT_ENABLED)
+    .setOAuthToken(token).setDeveloperKey(API_KEY).setAppId(APP_ID)
+    .setLocale('es').setTitle('Elige libros EPUB o PDF')
+    .setSize(Math.min(1051,innerWidth-10),Math.min(650,innerHeight-10))
+    .setCallback(async d=>{
+      if(d[P.Response.ACTION]!==P.Action.PICKED) return;
+      for(const doc of d[P.Response.DOCUMENTS]) await importDriveFile(doc[P.Document.ID], doc[P.Document.NAME], doc[P.Document.MIME_TYPE]);
+      renderLib();
+    }).build();
+  picker.setVisible(true);
+}
+async function importDriveFile(id,name,mime){
+  const type=bookType(name,mime);
+  if(!type){ toast('«'+name+'» no es un EPUB ni un PDF'); return; }
+  const dup=Object.values(metas).find(m=>m.driveId===id&&!m.deleted);
+  if(dup){ toast('«'+dup.title+'» ya está en tu biblioteca'); return; }
+  try{
+    toast('Descargando «'+name+'» de tu Drive…');
+    const r=await api(`/drive/v3/files/${encodeURIComponent(id)}?alt=media`);
+    const buf=await r.arrayBuffer();
+    const m=await makeBook(buf, name, type, {size:buf.byteLength, driveId:id, imported:true});
+    toast('«'+m.title+'» añadido desde tu Drive');
+  }catch(e){ toast(e&&e.needsLogin?'Conecta con Google e inténtalo otra vez.':'No se pudo descargar «'+name+'» de tu Drive.'); }
 }
 async function getFile(m){
   let b=await idbGetFile(m.id);
