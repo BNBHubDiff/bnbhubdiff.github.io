@@ -231,7 +231,7 @@ const isDone=m=>m.finished===true||(m.finished!==false&&(m.pct||0)>=0.98);
 const inFilter=(m,f)=> f==='all'||(f==='reading'?(!isDone(m)&&(m.opened||m.pct>0)):f==='toread'?(!isDone(m)&&!m.opened&&!(m.pct>0)):f==='done'?isDone(m):(m.cols||[]).includes(f));
 const liveCols=()=>Object.values(cols).filter(c=>!c.deleted).sort((a,b)=>a.name.localeCompare(b.name,'es'));
 function saveMeta(m){ if(!m.deleted){ const d=m.finished===true||(m.finished!==false&&(m.pct||0)>=0.98); if(d&&!m.finishedAt) m.finishedAt=Date.now(); if(!d&&m.finishedAt) delete m.finishedAt; } m.updated=Date.now(); metas[m.id]=m; idbPutMeta(m); scheduleSync(); }
-const S=Object.assign({theme:'white',font:'Literata',size:110,lh:1.6,mx:24,appTheme:'',crop:true}, ls.get('lector-set',{}));
+const S=Object.assign({theme:'white',font:'Literata',size:110,lh:1.6,mx:24,appTheme:'',crop:true,spread:true}, ls.get('lector-set',{}));
 function saveSet(){ ls.set('lector-set',S); }
 function applyAppTheme(){ if(S.appTheme) document.documentElement.dataset.theme=S.appTheme; else delete document.documentElement.dataset.theme; }
 applyAppTheme();
@@ -840,6 +840,8 @@ function applyReaderLook(){
   applyWarm();
   const r=$('rd'); r.classList.remove('sepia','night','black'); if(S.theme!=='white') r.classList.add(S.theme);
   r.style.setProperty('--mx', S.mx+'px');
+  r.classList.toggle('two', !!(S.spread&&S.flow!=='scroll'));
+  r.classList.toggle('pdfpage', !!(pdf&&!rend));
   const mc=document.querySelector('meta[name=theme-color]'); if(mc) mc.content= cur? THEMES[S.theme][0] : '#ffffff';
   if(rend) styleRend();
   if(pdf) renderPdf();
@@ -855,10 +857,11 @@ function styleRend(){
 
 /* EPUB */
 async function openEpub(buf, target){
+  $('rd').classList.remove('pdfpage');
   const LOC=tmode?'tloc':'loc', LOCS=tmode?'tlocs':'locs';
   $('pdfwrap').classList.add('hide'); $('epub').classList.remove('hide');
   book=ePub(buf);
-  rend=book.renderTo('epub', S.flow==='scroll'? {width:'100%',height:'100%',flow:'scrolled',manager:'continuous',allowScriptedContent:false} : {width:'100%',height:'100%',flow:'paginated',spread:'none',allowScriptedContent:false});
+  rend=book.renderTo('epub', S.flow==='scroll'? {width:'100%',height:'100%',flow:'scrolled',manager:'continuous',allowScriptedContent:false} : {width:'100%',height:'100%',flow:'paginated',spread:S.spread?'auto':'none',minSpreadWidth:900,allowScriptedContent:false});
   rend.hooks.content.register(c=>{ try{ c.addStylesheet('https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=Atkinson+Hyperlegible:wght@400;700&display=swap'); c.addStylesheetRules({'::selection':{background:'rgba(232,115,12,.35)'},'p':{'text-align':'justify',hyphens:'auto'}}); }catch{} });
   styleRend();
   rend.on('relocated',onRelocated);
@@ -972,7 +975,7 @@ function drawHl(h){ if(!rend||!h.cfi) return; try{ rend.annotations.remove(h.cfi
 
 /* PDF */
 async function openPdf(buf){
-  tmode=false;
+  tmode=false; $('rd').classList.add('pdfpage');
   $('epub').classList.add('hide'); $('pdfwrap').classList.remove('hide');
   pdf=await pdfjsLib.getDocument({data:new Uint8Array(buf)}).promise;
   let startPg=Number(cur.loc)||1;
@@ -1206,6 +1209,7 @@ function renderSet(){
    <h4>Tipo de letra</h4><div class="seg">${Object.keys(FONTS).map(f=>`<button data-k="font" data-v="${f}" aria-pressed="${S.font===f}" style="font-family:${FONTS[f]||'inherit'}">${f==='Original'?'Del libro':f}</button>`).join('')}</div>
    <h4>Interlineado</h4><div class="seg">${[[1.35,'Compacto'],[1.6,'Normal'],[1.9,'Amplio']].map(([v,l])=>`<button data-k="lh" data-v="${v}" aria-pressed="${S.lh==v}">${l}</button>`).join('')}</div>`}
    <h4>Márgenes</h4><div class="seg">${[[10,'Estrechos'],[24,'Normales'],[44,'Anchos']].map(([v,l])=>`<button data-k="mx" data-v="${v}" aria-pressed="${S.mx==v}">${l}</button>`).join('')}</div>
+   ${pdf?'':`<h4>Pantalla ancha u horizontal</h4><div class="seg"><button data-k="spread" data-v="1" aria-pressed="${S.spread}">Dos páginas</button><button data-k="spread" data-v="0" aria-pressed="${!S.spread}">Una página</button></div>`}
    ${pdf?'':`<h4>Pasar de página</h4><div class="seg"><button data-k="flow" data-v="paged" aria-pressed="${S.flow!=='scroll'}">Páginas</button><button data-k="flow" data-v="scroll" aria-pressed="${S.flow==='scroll'}">Scroll continuo</button></div>`}
    <h4>Luz cálida · ${Math.round((S.warm||0)*200)}%</h4><input type="range" id="warm-r" min="0" max="50" value="${Math.round((S.warm||0)*100)}" style="width:100%;accent-color:#e8730c" aria-label="Luz cálida">`;
 }
@@ -1213,6 +1217,7 @@ $('set-body').addEventListener('click',e=>{
   const b=e.target.closest('[data-k]'); if(!b) return; const k=b.dataset.k, v=b.dataset.v;
   if(k==='size') S.size=Math.max(70,Math.min(220,S.size+Number(v)));
   else if(k==='lh'||k==='mx') S[k]=Number(v); else if(k==='crop') S.crop=v==='1';
+  else if(k==='spread'){ S.spread=v==='1'; try{ if(rend&&S.flow!=='scroll') rend.spread(S.spread?'auto':'none',900); }catch{} }
   else if(k==='flow'){ if(S.flow===v||(v==='paged'&&S.flow!=='scroll')) return; S.flow=v; saveSet(); renderSet(); const l=rend&&rend.currentLocation(); const at=l&&l.start&&l.start.cfi; teardown(); $('loading').classList.remove('hide'); $('loading').textContent='Cambiando modo…'; renderCurrent(at); return; }
   else S[k]=v;
   saveSet(); applyReaderLook(); renderSet();

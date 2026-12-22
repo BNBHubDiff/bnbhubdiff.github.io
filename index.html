@@ -141,7 +141,8 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 #rd.sepia{--pg:#f4ecd8;--pi:#3b2f1e;--pm:#8a7a60}
 #rd.night{--pg:#1b1b1b;--pi:#d6d6d6;--pm:#888}
 #rd.black{--pg:#000;--pi:#bdbdbd;--pm:#777}
-#stage{position:absolute;left:var(--mx,24px);right:var(--mx,24px);top:calc(var(--sat) + 44px);bottom:calc(var(--sab) + 40px)}
+#rd{--maxw:660px}#rd.two{--maxw:660px}@media(min-width:960px){#rd.two{--maxw:1480px}}#rd.pdfpage{--maxw:100vw}
+#stage{position:absolute;left:max(var(--mx,24px),calc((100% - var(--maxw))/2));right:max(var(--mx,24px),calc((100% - var(--maxw))/2));top:calc(var(--sat) + 44px);bottom:calc(var(--sab) + 40px)}
 #pdfwrap{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:auto}
 #pdfwrap canvas{max-width:100%;box-shadow:0 1px 6px rgba(0,0,0,.15)}
 #rd.night #pdfwrap canvas,#rd.black #pdfwrap canvas{filter:invert(.88) hue-rotate(180deg)}
