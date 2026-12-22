@@ -40,7 +40,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .chip.add{color:var(--mute);border-style:dashed}
 .ck{display:flex;align-items:center;gap:10px;min-height:44px;font-size:16px;border-bottom:1px solid var(--line)}.ck input{width:20px;height:20px;accent-color:var(--ink)}
 .hl-cols{display:flex;gap:10px;margin:4px 0 12px}.hdot{width:40px;height:40px;min-width:40px;border-radius:50%;border:2px solid transparent}.hdot[aria-pressed=true]{border-color:var(--ink);box-shadow:0 0 0 2px var(--bg) inset}
-.toc a.cur{font-weight:600;color:var(--acc)}.toc a[data-page]{display:flex;justify-content:space-between;gap:10px}.toc a small{color:var(--pm);flex:none}
+.toc a.cur{font-weight:600;color:var(--acc)}.toc a.mat{color:var(--pm);font-size:14px}.toc a[data-page]{display:flex;justify-content:space-between;gap:10px}.toc a small{color:var(--pm);flex:none}
 #search{width:100%;margin:14px 0 6px;padding:11px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);font-size:16px}
 #cont{display:flex;gap:16px;align-items:center;margin:18px 0 8px;padding:16px;border-radius:16px;background:var(--card);text-align:start;width:100%}
 #cont .cv{width:84px;flex:none}
@@ -141,6 +141,8 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 #tb b{flex:1;font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6px}
 #bb{position:absolute;bottom:0;left:0;right:0;padding:12px 18px calc(var(--sab) + 12px);background:var(--pg);border-top:1px solid color-mix(in srgb,var(--pi) 12%,transparent);color:var(--pi)}
 #bb .row{display:flex;justify-content:space-between;font-size:13px;color:var(--pm);margin-bottom:6px}
+@media(max-width:600px){#bb .row{flex-direction:column;gap:2px}#bb .row span:first-child{color:var(--pi);font-weight:500}}
+#rd-foot span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#rd-loc{flex:1;min-width:0;margin-right:10px}
 #slider{width:100%;accent-color:var(--pi);height:28px}
 #loading{position:absolute;inset:0;display:grid;place-items:center;color:var(--pm);z-index:3;font-size:14px;text-align:center;padding:20px}
 /* panel */

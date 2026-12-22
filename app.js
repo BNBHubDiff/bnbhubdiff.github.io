@@ -738,30 +738,45 @@ function onRelocated(loc){
   if(!cur||!loc||!loc.start||!book) return;
   setBmIcon();
   if(!browse) cur[tmode?'tloc':'loc']=loc.start.cfi;
-  if(tmode&&!browse){ cur.textAt=Date.now(); const me=cur; try{ book.getRange(loc.start.cfi).then(r=>{ const pg=pageFromRange(r); if(pg&&cur===me){ me.tpage=pg; } }).catch(()=>{}); }catch{} }
+  if(tmode&&!browse) cur.textAt=Date.now();
+  if(tmode){ const me=cur; try{ book.getRange(loc.start.cfi).then(r=>{ const pg=pageFromRange(r); if(pg&&cur===me){ if(!browse) me.tpage=pg; showChapter(epubChapter(loc.start.index), epubInfo(loc,me.pct,pg), $('slider').value/1000); } }).catch(()=>{}); }catch{} }
   let p=null;
   if(book.locations && book.locations.length()){ p=book.locations.percentageFromCfi(loc.start.cfi); }
   if(p!=null){ if(!browse) cur.pct=p; $('slider').value=Math.round(p*1000); }
-  const chi=epubChapter(loc.start.index);
-  const left=loc.start.displayed? loc.start.displayed.total-loc.start.displayed.page : null;
-  showChapter(chi, left!=null?(left===0?'última página del capítulo':`quedan ${left} pág. del capítulo`):'', p);
+  showChapter(epubChapter(loc.start.index), epubInfo(loc,p,cur.tpage), p);
   if(!browse) saveMeta(cur);
 }
 /* capítulos */
 let chList=[], curCh=-1;
+/* qué cuenta como capítulo: sí prólogo, capítulos y epílogo; no portada, copyright, dedicatoria, agradecimientos, sobre el autor… */
+const MATTER=/^\s*(cover|portada|cubierta|title(\s*page)?|half[-\s]?title|t[ií]tulo|p[aá]gina de t[ií]tulo|copyright|cr[eé]ditos|derechos|legal|dedication|dedicatoria|epigraph|ep[ií]grafe|(table\s+of\s+)?contents|[ií]ndice|contenidos?|sumario|also\s+by|other\s+(books|titles)|otros\s+(libros|t[ií]tulos)|del\s+mismo\s+autor|de\s+la\s+misma\s+autora|praise|elogios|acknowledg(e)?ments?|agradecimientos?|about\s+the\s+authors?|sobre\s+(el|la|los)\s+autor(a|es)?|acerca\s+de(l|\s+la)\s+autor(a)?|meet\s+the\s+author|biograf[ií]a|author'?s'?\s+note|a\s+note\s+(from|on|to)|nota\s+(de\s+la\s+autora|del\s+autor|de\s+los\s+autores|para\s+el\s+lector|sobre)|glossary|glosario|maps?|mapas?|pronunciation|gu[ií]a\s+de\s+pronunciaci[oó]n|dramatis\s+personae|cast\s+of\s+characters|personajes|newsletter|discover\s+more|sneak\s+peek|excerpt|extracto|avance|teaser|bonus|reading\s+group|book\s+club|discussion\s+questions|gu[ií]a\s+de\s+lectura|start\s+reading|inicio|oceanofpdf|landmarks?)\b/i;
+const PART=/^\s*(part|parte|book|libro)\s+([ivxlcdm]+|\d+|one|two|three|four|five|six|seven|eight|nine|ten|uno|dos|tres|cuatro|cinco|primer[ao]?|segund[ao]|tercer[ao]?|cuart[ao]|quint[ao])\b/i;
+let chTotal=0;
+function numberChapters(){ let k=0; chList.forEach(c=>{ c.num=(MATTER.test(c.title)||PART.test(c.title))?0:++k; }); chTotal=k; }
+function niceTitle(t){ t=String(t||'').trim(); if(t.length>3&&t===t.toUpperCase()&&/[A-ZÁÉÍÓÚÑ]/.test(t)) t=t.toLowerCase().replace(/(^|[\s\-—:(«"“])([a-záéíóúñü])/g,(m,a,b)=>a+b.toUpperCase()); return t; }
 function buildEpubChapters(){
   chList=[];
-  try{ for(const it of (book.navigation?book.navigation.toc:[])){ const sec=book.spine.get(it.href.split('#')[0]); if(sec) chList.push({title:it.label.trim(),href:it.href,idx:sec.index}); } }catch{}
-  chList.sort((a,b)=>a.idx-b.idx);
+  try{ const walk=(items,d)=>items.forEach(it=>{ const sec=book.spine.get(it.href.split('#')[0]); if(sec) chList.push({title:it.label.trim(),href:it.href,idx:sec.index}); if(it.subitems&&it.subitems.length&&d<1) walk(it.subitems,d+1); }); walk(book.navigation?book.navigation.toc:[],0); }catch{}
+  chList=chList.map((c,o)=>({...c,o})).sort((a,b)=>a.idx-b.idx||a.o-b.o);
+  numberChapters();
+}
+const fmtLeft=n=>n==null?null:n<=0?'última página del capítulo':`quedan ${n} pág. del capítulo`;
+function epubInfo(loc,p,tpage){
+  if(tmode){ const ci=epubChapter(loc.start.index), nx=cur.tch&&cur.tch[ci+1]; return {pageCur:tpage||null,pageTot:cur.pages||null,left:nx&&tpage?fmtLeft(nx.page-tpage):null}; }
+  const n=book.locations&&book.locations.length(); const tot=n?Math.max(1,Math.round(n*1600/1500)):null;
+  const d=loc.start.displayed;
+  return {pageCur:tot&&p!=null?Math.min(tot,Math.max(1,Math.ceil(p*tot))):null,pageTot:tot,approx:true,left:d?fmtLeft(d.total-d.page):null};
 }
 function epubChapter(idx){ let r=-1; chList.forEach((c,i)=>{ if(c.idx<=idx) r=i; }); return r; }
 function pdfChapter(page){ let r=-1; chList.forEach((c,i)=>{ if(c.page<=page) r=i; }); return r; }
-function showChapter(i, extra, p){
-  curCh=i;
-  const c=chList[i], n=chList.length;
-  const label= c? (n>1?`Cap. ${i+1} de ${n} · `:'')+c.title : '';
-  $('rd-loc').textContent=label||extra; $('rd-pct').textContent=p!=null?Math.round(p*100)+'%':'';
-  $('bb-loc').textContent=label; $('bb-pct').textContent=(p!=null?Math.round(p*100)+'%':'')+(extra?' · '+extra:'');
+function showChapter(i, info, p){
+  curCh=i; info=info||{};
+  const c=chList[i];
+  const label= c? niceTitle(c.title)+(c.num&&chTotal>1?` · ${c.num} de ${chTotal}`:'') : '';
+  const pg= info.pageTot&&info.pageCur? `${info.approx?'≈ ':''}pág. ${info.pageCur} de ${info.pageTot}` : info.pageTot? `${info.approx?'≈ ':''}${info.pageTot} pág.` : '';
+  const pc= p!=null? Math.round(p*100)+'%' : '';
+  $('rd-loc').textContent=label||pg; $('rd-pct').textContent=[label?pg:'',pc].filter(Boolean).join(' · ');
+  $('bb-loc').textContent=label||pg; $('bb-pct').textContent=[label?pg:'',pc,info.left].filter(Boolean).join(' · ');
 }
 function pageFromRange(r){
   try{ const n=r.startContainer, doc=n.ownerDocument||n; let last=null;
@@ -780,6 +795,7 @@ async function openPdf(buf){
   pdfPage=Math.min(Math.max(1,startPg),pdf.numPages); cur.pages=pdf.numPages;
   chList=[]; try{ const mk=await outlineMarks(pdf); const seen=new Set(); mk.sort((a,b)=>a.page-b.page).forEach(m=>{ if(!seen.has(m.page)){ seen.add(m.page); chList.push(m); } }); }catch{}
   if(chList.length<2&&cur.tch) chList=cur.tch.map(c=>({...c}));
+  numberChapters();
   if(!cur.cover){ try{ cur.cover=await pdfCover(pdf); cur.pages=pdf.numPages; saveMeta(cur); }catch{} }
   await renderPdf();
 }
@@ -829,10 +845,8 @@ async function renderPdf(){
   const pp=pdf.numPages>1?(pdfPage-1)/(pdf.numPages-1):1;
   if(!browse){ cur.loc=pdfPage; cur.pageAt=Date.now(); cur.pct=pp; }
   setBmIcon();
-  const t=`Pág. ${pdfPage} de ${pdf.numPages}`;
   const ci=pdfChapter(pdfPage), nx=chList[ci+1];
-  if(ci>=0){ showChapter(ci, t+(nx?` · quedan ${nx.page-pdfPage} pág. del capítulo`:''), pp); $('rd-pct').textContent=`${pdfPage}/${pdf.numPages} · ${Math.round(pp*100)}%`; }
-  else { $('rd-loc').textContent=t; $('rd-pct').textContent=Math.round(pp*100)+'%'; $('bb-loc').textContent=t; $('bb-pct').textContent=Math.round(pp*100)+'%'; }
+  showChapter(ci,{pageCur:pdfPage,pageTot:pdf.numPages,left:ci>=0&&nx?fmtLeft(nx.page-pdfPage):null},pp);
   $('slider').value=Math.round(pp*1000);
   if(!browse) saveMeta(cur);
 }
@@ -939,10 +953,10 @@ function renderNav(){
   const B=$('nav-body');
   if(navTab==='toc'){
     if(!rend){
-      B.innerHTML= chList.length? `<div class="toc">${chList.map((c,i)=>`<a data-page="${c.page}" class="${i===curCh?'cur':''}"><span>${esc(c.title)}</span><small>pág. ${c.page}</small></a>`).join('')}</div>` : '<p class="muted">Este PDF no trae índice. Pulsa «Texto» arriba y la app creará uno con los títulos que encuentre.</p>';
+      B.innerHTML= chList.length? `<div class="toc">${chList.map((c,i)=>`<a data-page="${c.page}" class="${i===curCh?'cur':''} ${c.num?'':'mat'}"><span>${esc(niceTitle(c.title))}</span><small>${c.num?c.num+' · ':''}pág. ${c.page}</small></a>`).join('')}</div>` : '<p class="muted">Este PDF no trae índice. Pulsa «Texto» arriba y la app creará uno con los títulos que encuentre.</p>';
     } else {
       const curHref=chList[curCh]&&chList[curCh].href;
-      const rows=[]; const walk=(items,d)=>items.forEach(it=>{ rows.push(`<a class="${d?'sub':''} ${!d&&it.href===curHref?'cur':''}" data-href="${esc(it.href)}">${esc(it.label.trim())}</a>`); if(it.subitems&&d<2) walk(it.subitems,d+1); });
+      const rows=[]; const walk=(items,d)=>items.forEach(it=>{ const ch=chList.find(c=>c.href===it.href); rows.push(`<a class="${d?'sub':''} ${it.href===curHref?'cur':''} ${ch&&!ch.num?'mat':''}" data-href="${esc(it.href)}">${esc(niceTitle(it.label))}${ch&&ch.num?`<small style="float:right;color:var(--pm)">${ch.num}</small>`:''}</a>`); if(it.subitems&&d<2) walk(it.subitems,d+1); });
       walk(book.navigation?book.navigation.toc:[],0);
       B.innerHTML=`<div class="toc">${rows.join('')||'<p class="muted">Este libro no trae índice.</p>'}</div>`;
     }
