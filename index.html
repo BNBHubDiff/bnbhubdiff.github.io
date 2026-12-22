@@ -163,7 +163,17 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .sw{width:100%;height:44px;border-radius:10px}
 .muted{color:var(--pm);font-size:14px}
 /* selection popup */
-#pop{position:absolute;z-index:7;background:#222;color:#fff;border-radius:14px;padding:6px;display:flex;gap:4px;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+#back-pill{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(var(--sab) + 92px);z-index:5;display:flex;gap:4px;background:#222;color:#fff;border-radius:24px;padding:4px;box-shadow:0 8px 24px rgba(0,0,0,.3);max-width:calc(100% - 24px)}
+#back-pill button{color:#fff;font-size:14px;font-weight:600;padding:0 14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#back-pill #bp-stay{font-weight:400;opacity:.75}
+#b-mark.on svg{fill:var(--acc);stroke:var(--acc)}
+.hl .kind{display:block;font-size:12px;color:var(--pm);margin-bottom:4px}
+#pop .dot.pick{background:#fff;color:#222;display:grid;place-items:center;border-color:#fff}
+.hdot.pick{background:var(--card);color:var(--ink);border:1px solid var(--line);display:grid;place-items:center}
+.hl-cols{flex-wrap:wrap}
+.cpick{display:flex;gap:10px;align-items:center}.cpick input[type=color]{width:56px;height:48px;padding:0;border:1px solid var(--line);border-radius:10px;background:none}
+.cpick #cp-hex{flex:1;height:48px;border:1px solid var(--line);border-radius:10px;padding:0 12px;font-size:16px;background:var(--card);font-family:ui-monospace,monospace}
+.cprev{margin:12px 0 4px;padding:8px 10px;border-radius:6px;font-family:Literata,serif}
+#pop{position:absolute;z-index:7;background:#222;color:#fff;border-radius:14px;padding:6px;display:flex;flex-wrap:wrap;max-width:calc(100% - 16px);gap:4px;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,.3)}
 #pop .dot{width:30px;height:30px;min-width:30px;min-height:30px;border-radius:50%;border:2px solid #fff}
 #pop .tx{color:#fff;font-size:14px;padding:0 10px}
 /* dialogs */
@@ -174,7 +184,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .dlg .btns{display:flex;justify-content:flex-end;gap:8px;margin-top:14px;flex-wrap:wrap}
 .dlg .btns button{padding:0 16px;font-weight:600}
 .pri{background:var(--ink);color:var(--bg)}.dang{background:#c62828;color:#fff}
-#toast{position:fixed;left:50%;bottom:calc(var(--sab) + 90px);transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;z-index:30;max-width:90vw;text-align:center}
+#toast{position:fixed;left:50%;bottom:calc(var(--sab) + 150px);transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;z-index:30;max-width:90vw;text-align:center}
 </style>
 <section id="rd" class="hide" aria-label="Lector">
   <div id="rd-head"><span id="rd-title"></span></div>
@@ -186,7 +196,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
       <button id="b-back" aria-label="Volver a la biblioteca"><svg class="i" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
       <b id="tb-title"></b>
       <button id="b-view" class="hide" style="font-weight:600;font-size:14px;padding:0 10px;border:1px solid color-mix(in srgb,var(--pi) 25%,transparent)">Texto</button>
-      <button id="b-mark" aria-label="Nota en esta página"><svg class="i" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg></button>
+      <button id="b-mark" aria-label="Poner marcapáginas"><svg class="i" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg></button>
       <button id="b-nav" aria-label="Índice y notas"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
       <button id="b-set" aria-label="Ajustes de lectura" style="font:600 17px Literata,serif">Aa</button>
     </div>
@@ -195,10 +205,11 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
       <input id="slider" type="range" min="0" max="1000" value="0" aria-label="Posición en el libro">
     </div>
   </div>
+  <div id="back-pill" class="hide"><button id="bp-back">↩ Volver a donde ibas</button><button id="bp-stay">Seguir aquí</button></div>
   <div id="pop" class="hide"></div>
   <div id="sheet-nav" class="sheet hide">
     <header><h3>Contenido</h3><button data-close aria-label="Cerrar">✕</button></header>
-    <div class="tabs" role="tablist"><button id="tab-toc" role="tab" aria-selected="true">Índice</button><button id="tab-hl" role="tab" aria-selected="false">Notas y subrayados</button></div>
+    <div class="tabs" role="tablist"><button id="tab-toc" role="tab" aria-selected="true">Índice</button><button id="tab-hl" role="tab" aria-selected="false">Marcadores y notas</button></div>
     <div class="body" id="nav-body"></div>
   </div>
   <div id="sheet-set" class="sheet hide">
