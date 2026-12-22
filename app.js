@@ -1,4 +1,4 @@
-/* Mi lector — lector de EPUB y PDF con sincronización en Google Drive */
+/* Atril — lector de EPUB y PDF con sincronización en Google Drive */
 {
 const CLIENT_ID = '151519719661-i88orqe4p851ed296791v31nrtc2grk4.apps.googleusercontent.com';
 const SCOPES = 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.appdata';
@@ -1366,11 +1366,11 @@ function sortedNotes(m){
 function notesHtml(books, forDoc){
   const date=new Date().toLocaleDateString('es-ES',{day:'numeric',month:'long',year:'numeric'});
   let h=`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Notas</title><style>body{font-family:Georgia,serif;max-width:720px;margin:2em auto;padding:0 1em;line-height:1.5;color:#222}h1{font-size:1.8em;margin-bottom:.1em}h2{margin-top:2em;border-bottom:1px solid #ddd}h3{color:#666;font-size:1em;margin:1.4em 0 .4em}blockquote{margin:.6em 0;padding:.2em .8em;border-left:4px solid #ffd54a;background:#fafafa}.n{margin:.2em 0 1em .8em;font-family:Arial,sans-serif;font-size:.95em}.meta{color:#888;font-size:.8em;font-family:Arial,sans-serif}</style></head><body>`;
-  if(books.length>1) h+=`<h1>Mis notas y subrayados</h1><p class="meta">${books.length} libros · exportado el ${date} desde Mi lector</p>`;
+  if(books.length>1) h+=`<h1>Mis notas y subrayados</h1><p class="meta">${books.length} libros · exportado el ${date} desde Atril</p>`;
   for(const m of books){
     const ns=sortedNotes(m); if(!ns.length) continue;
     h+= books.length>1? `<h2>${esc(m.title)}</h2>` : `<h1>${esc(m.title)}</h1>`;
-    h+=`<p class="meta">${esc(m.author||'')}${m.author?' · ':''}${ns.filter(x=>!x.bm&&x.text).length} subrayados · ${ns.filter(x=>x.note).length} notas${books.length>1?'':` · exportado el ${date} desde Mi lector`}</p>`;
+    h+=`<p class="meta">${esc(m.author||'')}${m.author?' · ':''}${ns.filter(x=>!x.bm&&x.text).length} subrayados · ${ns.filter(x=>x.note).length} notas${books.length>1?'':` · exportado el ${date} desde Atril`}</p>`;
     let lastCh=null;
     for(const n of ns){
       if(n.ch&&n.ch!==lastCh){ h+=`<h3>${esc(n.ch)}</h3>`; lastCh=n.ch; }
