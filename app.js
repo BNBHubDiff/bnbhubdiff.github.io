@@ -626,7 +626,7 @@ async function uploadAppData(name,blob){
 
 
 /* ---------- importar notas de Kindle (My Clippings.txt o cuaderno exportado en HTML) ---------- */
-const KCOL={yellow:'#ffd54a',amarillo:'#ffd54a',blue:'#6fb6ff',azul:'#6fb6ff',pink:'#ff8fb8',rosa:'#ff8fb8',orange:'#ffb74d',naranja:'#ffb74d'};
+const KCOL={yellow:'#ffd54a',amarillo:'#ffd54a',blue:'#6fb6ff',azul:'#6fb6ff',pink:'#ff8fb8',rosa:'#ff8fb8',orange:'#ffb74d',naranja:'#ffb74d',green:'#8be08b',verde:'#8be08b',purple:'#c39bff',morado:'#c39bff',violeta:'#c39bff'};
 function parseClippings(txt){
   const books={};
   for(const raw of txt.replace(/^\uFEFF/,'').split(/\r?\n==========\r?\n?/)){
@@ -659,10 +659,41 @@ function parseNotebookHtml(html){
   });
   return {[title]:items};
 }
+/* cuaderno de Kindle exportado en PDF: «Pos. 25 | Resaltar (Naranja)» + frase + fecha + «Nota: …» */
+async function parseNotebookPdf(buf){
+  const doc=await pdfjsLib.getDocument({data:new Uint8Array(buf)}).promise;
+  const {pages}=await extractTextPages(doc);
+  let title=''; try{ const info=await doc.getMetadata(); title=(info.info&&info.info.Title)||''; }catch{}
+  doc.destroy();
+  const lines=[]; pages.forEach(L=>L.forEach(l=>lines.push(l.t.trim())));
+  const HEAD=/^(?:(pos\.?|posici[oó]n|ubicaci[oó]n|loc\.?|location|p[aá]g\.?|p[aá]gina|page)\s*([0-9ivxlcdm]+)(?:\s*-\s*\d+)?\s*[|·•-]\s*)?(resaltar|resaltado|subrayado|subrayar|destacado|highlight|bookmark|marcador)\b\s*(?:\(([^)]+)\))?\s*(?:[|·•-]\s*(?:(pos\.?|posici[oó]n|loc\.?|location|p[aá]g\.?|p[aá]gina|page)\s*([0-9ivxlcdm]+)))?\s*$/i;
+  const DATE=/^(\d{1,2}\s+(de\s+)?[a-záéíóúñ]{3,}\.?\s+(de\s+)?\d{4}|[a-z]{3,}\.?\s+\d{1,2},\s*\d{4}|\d{1,2}\/\d{1,2}\/\d{2,4})$/i;
+  const NOTE=/^(nota|note)\s*:\s*(.*)$/i;
+  const items=[]; let curIt=null, state='idle';
+  const add=(t,x)=>{ if(!t) return x; if(/[A-Za-zÀ-ÿ]-$/.test(x)&&/^[a-záéíóúñü]/.test(t)) return x.slice(0,-1)+t; return x?x+' '+t:t; };
+  for(const ln of lines){
+    if(!ln) continue;
+    const h=ln.match(HEAD);
+    if(h){
+      const kind=/bookmark|marcador/i.test(h[3])?'bm':'hl';
+      const unit=(h[1]||h[5]||''), num=h[2]||h[6]||'';
+      curIt={type:kind,text:'',color:KCOL[String(h[4]||'').toLowerCase().trim()],page:/p[aá]g|page/i.test(unit)?num:'',l0:/pos|loc|ubic/i.test(unit)?Number(num):null};
+      items.push(curIt); state=kind==='bm'?'idle':'quote'; continue;
+    }
+    if(DATE.test(ln)){ state='idle'; continue; }
+    const n=ln.match(NOTE);
+    if(n){ if(curIt&&curIt.type==='hl'&&!curIt.note){ curIt.note=n[2]; state='note'; } else { curIt={type:'hl',text:'',note:n[2],noteOnly:true}; items.push(curIt); state='note'; } continue; }
+    if(state==='quote') curIt.text=add(ln,curIt.text);
+    else if(state==='note') curIt.note=add(ln,curIt.note);
+  }
+  const book=title.replace(/^(bloc de notas|notebook|cuaderno)\s*[:_-]?\s*/i,'').trim()||'Cuaderno de Kindle';
+  return {[book]:items.filter(i=>i.type!=='bm'&&(i.text||i.note))};
+}
 function attachNotes(items){
   const out=[]; const hls=items.filter(i=>i.type==='hl');
   for(const it of items){
     if(it.type==='hl'){ out.push(it); continue; }
+    if(it.type==='bm') continue;
     if(it.type!=='note'||!it.text) continue;
     const host=hls.filter(h=>!h.note&&h.l0!=null&&it.l0!=null&&it.l0>=h.l0-1&&it.l0<=(h.l1||h.l0)+1).pop();
     if(host) host.note=it.text; else out.push({type:'hl',text:'',note:it.text,page:it.page,noteOnly:true});
@@ -679,7 +710,11 @@ function indexDoc(doc){
 async function kindleImport(file){
   if(!cur) return;
   let books;
-  try{ const txt=await file.text(); books=/<html|class="noteText"/i.test(txt)?parseNotebookHtml(txt):parseClippings(txt); }catch{ return toast('No se pudo leer el archivo'); }
+  try{
+    const head=new Uint8Array(await file.slice(0,5).arrayBuffer());
+    if(String.fromCharCode(...head)==='%PDF-'||/\.pdf$/i.test(file.name)){ books=await parseNotebookPdf(await file.arrayBuffer()); const k=Object.keys(books)[0]; if(k==='Cuaderno de Kindle'){ const nm=file.name.replace(/\.pdf$/i,'').replace(/^(bloc de notas|notebook|cuaderno)\s*[:_-]*\s*/i,'').replace(/\s*\(\d+\)$/,'').replace(/_/g,' ').trim(); if(nm){ books={[nm]:books[k]}; } } }
+    else { const txt=await file.text(); books=/<html|class="noteText"/i.test(txt)?parseNotebookHtml(txt):parseClippings(txt); }
+  }catch{ return toast('No se pudo leer el archivo'); }
   const titles=Object.keys(books).filter(t=>books[t].some(i=>i.type!=='bm'));
   if(!titles.length) return toast('No hay subrayados ni notas en ese archivo');
   const words=t=>new Set(normStr(t).replace(/\(.*?\)/g,'').split(/[^a-z0-9áéíóúñü]+/).filter(w=>w.length>2));
@@ -711,6 +746,7 @@ async function kindleImport(file){
         let at=ix.s.indexOf(p.q), len=p.q.length;
         if(at<0&&p.q.length>60){ const head=p.q.slice(0,60); at=ix.s.indexOf(head); if(at>=0){ const tail=p.q.slice(-40), te=ix.s.indexOf(tail,at); len= te>at&&te-at<p.q.length*1.6? te-at+tail.length : Math.min(p.q.length, ix.s.length-at); } }
         if(at<0) continue;
+        while(at>0&&/[a-z0-9áéíóúñüàèìòùç]/.test(ix.s[at-1])&&/[a-z0-9áéíóúñüàèìòùç]/.test(ix.s[at])){ at--; len++; }
         const a=ix.map[at], b=ix.map[Math.min(ix.map.length-1,at+len-1)];
         const r=doc.createRange(); r.setStart(a[0],a[1]); r.setEnd(b[0],b[1]+1);
         p.cfi=sec.cfiFromRange(r);
