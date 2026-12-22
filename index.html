@@ -83,6 +83,8 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 <main id="lib">
   <div id="top">
     <h1>Mi biblioteca</h1>
+    <button id="btn-review" aria-label="Mis subrayados"><svg class="i" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13 7l4 4"/></svg></button>
+    <button id="btn-stats" aria-label="Estadísticas"><svg class="i" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></button>
     <button id="btn-acct" aria-label="Cuenta"><span id="acct-av"></span></button>
     <button id="btn-theme" aria-label="Cambiar tema de la app"><svg class="i" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
   </div>
@@ -116,6 +118,16 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
   <button class="gbtn" id="w-login"><svg viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.9 6.2C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.6c0-1.6-.1-3.1-.4-4.6H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17z"/><path fill="#FBBC05" d="M10.5 28.6c-.5-1.5-.8-3-.8-4.6s.3-3.1.8-4.6l-7.9-6.2C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.8l7.9-6.2z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.3 0-11.6-4.2-13.5-10l-7.9 6.2C6.6 42.6 14.6 48 24 48z"/></svg>Iniciar sesión con Google</button>
   <button class="lnk" id="w-local">Usar sin cuenta (solo en este dispositivo)</button>
   <small>La app solo puede ver los archivos que ella misma guarda en tu Drive.</small>
+</section>
+<section id="review" class="screen hide">
+  <div class="sc-top"><button id="rv-back" aria-label="Volver"><svg class="i" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button><h1>Mis subrayados</h1><button id="rv-exp" class="lnk" style="margin:0">Exportar todo</button></div>
+  <input id="rv-q" type="search" placeholder="Buscar en tus subrayados y notas" aria-label="Buscar en subrayados" class="sc-search">
+  <div id="rv-cols" class="chips"></div>
+  <div id="rv-list"></div>
+</section>
+<section id="stats" class="screen hide">
+  <div class="sc-top"><button id="st-back" aria-label="Volver"><svg class="i" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button><h1>Estadísticas</h1></div>
+  <div id="st-body"></div>
 </section>
 <button id="fab"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Añadir libro</button>
 <input id="kin-file" type="file" accept=".txt,.html,.htm,.pdf,text/plain,text/html,application/pdf" class="hide">
@@ -177,6 +189,22 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .cpick{display:flex;gap:10px;align-items:center}.cpick input[type=color]{width:56px;height:48px;padding:0;border:1px solid var(--line);border-radius:10px;background:none}
 .cpick #cp-hex{flex:1;height:48px;border:1px solid var(--line);border-radius:10px;padding:0 12px;font-size:16px;background:var(--card);font-family:ui-monospace,monospace}
 .cprev{margin:12px 0 4px;padding:8px 10px;border-radius:6px;font-family:Literata,serif}
+#warm{position:absolute;inset:0;background:#ffa24a;mix-blend-mode:multiply;pointer-events:none;opacity:0;z-index:3}
+.bbt{font-size:12px;color:var(--pm);margin:-2px 0 6px}.rdt{color:var(--pm);margin:0 10px;white-space:nowrap}@media(max-width:600px){.rdt{display:none}}
+.sq{display:flex;gap:8px;margin-bottom:10px}.sq input{flex:1;height:44px;border:1px solid color-mix(in srgb,var(--pi) 20%,transparent);border-radius:10px;padding:0 12px;font-size:16px;background:transparent;color:var(--pi)}
+.sq .pri{background:var(--pi);color:var(--pg)}
+.sr{display:block;padding:10px 0;border-bottom:1px solid color-mix(in srgb,var(--pi) 10%,transparent);cursor:pointer;color:inherit;text-decoration:none}.sr small{display:block;color:var(--pm);font-size:12px}.sr span{font-family:Literata,serif;font-size:15px}.sr mark{background:#ffeb3b;color:#111;border-radius:2px}
+.screen{max-width:900px;margin:0 auto;padding:calc(var(--sat) + 10px) 18px calc(var(--sab) + 40px)}
+.sc-top{display:flex;align-items:center;gap:6px;margin-bottom:8px}.sc-top h1{flex:1;font-size:28px}
+.sc-search{width:100%;padding:11px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);font-size:16px}
+#review .hl{--pi:var(--ink);--pm:var(--mute);display:block;padding:12px 0;border-bottom:1px solid var(--line);cursor:pointer}#review .hl q{font-family:Literata,serif;display:block;quotes:none;padding-left:10px;border-left:4px solid var(--c)}#review .hl .nt{font-size:14px;margin-top:6px;color:var(--mute);padding-left:14px}#review .kind{display:block;font-size:12px;color:var(--mute);margin-bottom:4px}
+.rv-book{font-size:19px;margin:26px 0 4px}.rv-book small{display:block;font:13px Inter,sans-serif;color:var(--mute);margin-top:2px}
+.st-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:10px 0}@media(min-width:700px){.st-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.st-card{background:var(--card);border-radius:14px;padding:14px}.st-card b{display:block;font:600 24px Literata,serif}.st-card span{font-size:13px;color:var(--mute)}
+.st-h{font-size:19px;margin:24px 0 10px}
+.st-bars{display:flex;gap:8px;align-items:flex-end;height:150px}.st-bar{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:4px}.st-bar i{width:100%;max-width:38px;background:var(--ink);border-radius:6px 6px 2px 2px;min-height:3px}.st-bar small{font-size:11px;color:var(--mute)}.st-bar span{font-size:12px}
+.st-goal p{margin:8px 0}.st-list{display:flex;gap:12px;overflow-x:auto;padding:6px 0}.st-list>div{width:84px;flex:none;font-size:12px}.st-list span{display:block;margin-top:6px;line-height:1.25}.st-list small{display:block;color:var(--mute)}
+.st-row{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);font-size:15px}
 #pop{position:absolute;z-index:7;background:#222;color:#fff;border-radius:14px;padding:6px;display:flex;flex-wrap:wrap;max-width:calc(100% - 16px);gap:4px;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,.3)}
 #pop .dot{width:30px;height:30px;min-width:30px;min-height:30px;border-radius:50%;border:2px solid #fff}
 #pop .tx{color:#fff;font-size:14px;padding:0 10px}
@@ -193,19 +221,22 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 <section id="rd" class="hide" aria-label="Lector">
   <div id="rd-head"><span id="rd-title"></span></div>
   <div id="stage"><div id="epub" style="position:absolute;inset:0"></div><div id="pdfwrap" class="hide"><canvas id="pdfc"></canvas></div></div>
-  <div id="rd-foot"><span id="rd-loc"></span><span id="rd-pct"></span></div>
+  <div id="rd-foot"><span id="rd-loc"></span><span id="rd-time" class="rdt"></span><span id="rd-pct"></span></div>
+  <div id="warm" aria-hidden="true"></div>
   <div id="loading">Abriendo libro…</div>
   <div id="chrome" class="hide">
     <div id="tb">
       <button id="b-back" aria-label="Volver a la biblioteca"><svg class="i" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
       <b id="tb-title"></b>
       <button id="b-view" class="hide" style="font-weight:600;font-size:14px;padding:0 10px;border:1px solid color-mix(in srgb,var(--pi) 25%,transparent)">Texto</button>
+      <button id="b-search" aria-label="Buscar en el libro"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
       <button id="b-mark" aria-label="Poner marcapáginas"><svg class="i" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg></button>
       <button id="b-nav" aria-label="Índice y notas"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
       <button id="b-set" aria-label="Ajustes de lectura" style="font:600 17px Literata,serif">Aa</button>
     </div>
     <div id="bb">
       <div class="row"><span id="bb-loc"></span><span id="bb-pct"></span></div>
+      <div id="bb-time" class="bbt"></div>
       <input id="slider" type="range" min="0" max="1000" value="0" aria-label="Posición en el libro">
     </div>
   </div>
@@ -215,6 +246,10 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
     <header><h3>Contenido</h3><button data-close aria-label="Cerrar">✕</button></header>
     <div class="tabs" role="tablist"><button id="tab-toc" role="tab" aria-selected="true">Índice</button><button id="tab-hl" role="tab" aria-selected="false">Marcadores y notas</button></div>
     <div class="body" id="nav-body"></div>
+  </div>
+  <div id="sheet-search" class="sheet hide">
+    <header><h3>Buscar en el libro</h3><button data-close aria-label="Cerrar">✕</button></header>
+    <div class="body"><form id="sq-form" class="sq"><input id="sq" type="search" placeholder="Palabra, nombre o frase" aria-label="Texto a buscar" autocomplete="off"><button class="pri" style="padding:0 16px;border-radius:10px">Buscar</button></form><div id="sq-res"></div></div>
   </div>
   <div id="sheet-set" class="sheet hide">
     <header><h3>Lectura</h3><button data-close aria-label="Cerrar">✕</button></header>
