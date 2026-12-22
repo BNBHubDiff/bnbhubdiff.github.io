@@ -624,6 +624,116 @@ async function uploadAppData(name,blob){
   return (await (await api('/upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+bnd},body})).json()).id;
 }
 
+
+/* ---------- importar notas de Kindle (My Clippings.txt o cuaderno exportado en HTML) ---------- */
+const KCOL={yellow:'#ffd54a',amarillo:'#ffd54a',blue:'#6fb6ff',azul:'#6fb6ff',pink:'#ff8fb8',rosa:'#ff8fb8',orange:'#ffb74d',naranja:'#ffb74d'};
+function parseClippings(txt){
+  const books={};
+  for(const raw of txt.replace(/^\uFEFF/,'').split(/\r?\n==========\r?\n?/)){
+    const lines=raw.replace(/^\uFEFF/,'').split(/\r?\n/); while(lines.length&&!lines[0].trim()) lines.shift();
+    if(lines.length<2) continue;
+    const title=lines[0].replace(/^\uFEFF/,'').trim(), meta=lines[1];
+    const text=lines.slice(2).join('\n').trim();
+    const type=/bookmark|marcador/i.test(meta)?'bm':/\b(note|nota)\b/i.test(meta)?'note':'hl';
+    const pg=(meta.match(/(?:page|p[aá]gina)\s+([0-9ivxlcdm]+)/i)||[])[1]||'';
+    const lm=meta.match(/(?:location|loc\.|posici[oó]n|ubicaci[oó]n)\s+(\d+)(?:\s*-\s*(\d+))?/i);
+    const l0=lm?Number(lm[1]):null, l1=lm&&lm[2]?Number(lm[2]):l0;
+    (books[title]=books[title]||[]).push({type,text,page:pg,l0,l1});
+  }
+  return books;
+}
+function parseNotebookHtml(html){
+  const d=new DOMParser().parseFromString(html,'text/html');
+  const title=((d.querySelector('.bookTitle')||{}).textContent||'Libro de Kindle').trim();
+  const items=[]; let last=null;
+  d.querySelectorAll('.noteHeading').forEach(h=>{
+    const head=h.textContent.replace(/\s+/g,' ').trim(); let t=h.nextElementSibling; while(t&&!t.classList.contains('noteText')) t=t.nextElementSibling;
+    const text=t?t.textContent.trim():'';
+    const pg=(head.match(/(?:page|p[aá]gina)\s+([0-9ivxlcdm]+)/i)||[])[1]||'';
+    const lm=head.match(/(?:location|posici[oó]n|ubicaci[oó]n)\s+(\d+)/i);
+    const col=(head.match(/\((\w+)\)/)||[])[1]; const span=h.querySelector('[class*="highlight_"]'); const cc=span&&(span.className.match(/highlight_(\w+)/)||[])[1];
+    if(/^\s*(note|nota)\b/i.test(head)){ if(last&&!last.note) last.note=text; else items.push({type:'note',text,page:pg,l0:lm?Number(lm[1]):null}); return; }
+    if(/bookmark|marcador/i.test(head)) return;
+    last={type:'hl',text,page:pg,l0:lm?Number(lm[1]):null,color:KCOL[(col||cc||'').toLowerCase()]};
+    items.push(last);
+  });
+  return {[title]:items};
+}
+function attachNotes(items){
+  const out=[]; const hls=items.filter(i=>i.type==='hl');
+  for(const it of items){
+    if(it.type==='hl'){ out.push(it); continue; }
+    if(it.type!=='note'||!it.text) continue;
+    const host=hls.filter(h=>!h.note&&h.l0!=null&&it.l0!=null&&it.l0>=h.l0-1&&it.l0<=(h.l1||h.l0)+1).pop();
+    if(host) host.note=it.text; else out.push({type:'hl',text:'',note:it.text,page:it.page,noteOnly:true});
+  }
+  return out;
+}
+const kNorm=c=>{ if(/[\u2018\u2019\u201B\u2032`´]/.test(c)) return "'"; if(/[\u201C\u201D\u201E\u2033«»]/.test(c)) return '"'; if(/[\u2010-\u2015]/.test(c)) return '-'; if(c==='\u00AD'||c==='\u200B') return ''; if(/\s/.test(c)) return ' '; return c.toLowerCase(); };
+function normStr(t){ let o='',sp=true; for(const ch of t){ const c=kNorm(ch); if(!c) continue; if(c===' '){ if(sp) continue; sp=true; } else sp=false; o+=c; } return o.trim(); }
+function indexDoc(doc){
+  const w=doc.createTreeWalker(doc.body||doc.documentElement,NodeFilter.SHOW_TEXT); let s='',map=[],sp=true;
+  for(let n=w.nextNode(); n; n=w.nextNode()){ const t=n.nodeValue; for(let i=0;i<t.length;i++){ const c=kNorm(t[i]); if(!c) continue; if(c===' '){ if(sp) continue; sp=true; } else sp=false; s+=c; map.push([n,i]); } }
+  return {s,map};
+}
+async function kindleImport(file){
+  if(!cur) return;
+  let books;
+  try{ const txt=await file.text(); books=/<html|class="noteText"/i.test(txt)?parseNotebookHtml(txt):parseClippings(txt); }catch{ return toast('No se pudo leer el archivo'); }
+  const titles=Object.keys(books).filter(t=>books[t].some(i=>i.type!=='bm'));
+  if(!titles.length) return toast('No hay subrayados ni notas en ese archivo');
+  const words=t=>new Set(normStr(t).replace(/\(.*?\)/g,'').split(/[^a-z0-9áéíóúñü]+/).filter(w=>w.length>2));
+  const mine=words(cur.title+' '+(cur.author||''));
+  const score=t=>{ const w=words(t); let k=0; w.forEach(x=>{ if(mine.has(x)) k++; }); return k/Math.max(1,w.size); };
+  titles.sort((a,b)=>score(b)-score(a));
+  let pick=titles[0];
+  if(titles.length>1||score(pick)<0.5){
+    const v=await dialog({title:'¿De qué libro son las notas?',html:`<p class="muted">Elige el libro de Kindle cuyas notas quieres poner en «${esc(cur.title)}».</p><div id="kin-list" style="max-height:45vh;overflow:auto">${titles.slice(0,60).map((t,i)=>`<label class="ck"><input type="radio" name="kb" value="${i}" ${i===0?'checked':''}> ${esc(t)} <small style="color:var(--mute)">(${books[t].filter(x=>x.type!=='bm').length})</small></label>`).join('')}</div>`,buttons:[{label:'Cancelar',value:null},{label:'Importar',value:'ok',cls:'pri'}]});
+    if(v!=='ok') return; const r=document.querySelector('#kin-list input:checked'); pick=titles[Number(r?r.value:0)];
+  }
+  const items=attachNotes(books[pick]);
+  if(cur.type==='pdf'&&!tmode){ toast('Para colocar los subrayados en su sitio, la app usa el modo Texto'); await switchView('text'); if(!tmode){ toast('Este PDF no tiene texto: haz primero el reconocimiento (OCR).'); return; } }
+  if(!book) return;
+  const have=new Set((cur.hls||[]).filter(h=>h.text).map(h=>normStr(h.text)));
+  const todo=items.filter(it=>!(it.text&&have.has(normStr(it.text))));
+  const me=cur, found=[]; let n=0;
+  $('loading').classList.remove('hide');
+  const pending=todo.filter(it=>it.text&&!it.noteOnly).map(it=>({it,q:normStr(it.text)})).filter(x=>x.q.length>=3);
+  const sections=[]; book.spine.each(sec=>sections.push(sec));
+  for(const sec of sections){
+    if(cur!==me) return;
+    if(!pending.some(p=>!p.cfi)) break;
+    $('loading').textContent=`Colocando notas de Kindle… sección ${++n} de ${sections.length}`;
+    try{
+      await sec.load(book.load.bind(book)); const doc=sec.document; if(!doc){ continue; }
+      const ix=indexDoc(doc);
+      for(const p of pending){ if(p.cfi) continue;
+        let at=ix.s.indexOf(p.q), len=p.q.length;
+        if(at<0&&p.q.length>60){ const head=p.q.slice(0,60); at=ix.s.indexOf(head); if(at>=0){ const tail=p.q.slice(-40), te=ix.s.indexOf(tail,at); len= te>at&&te-at<p.q.length*1.6? te-at+tail.length : Math.min(p.q.length, ix.s.length-at); } }
+        if(at<0) continue;
+        const a=ix.map[at], b=ix.map[Math.min(ix.map.length-1,at+len-1)];
+        const r=doc.createRange(); r.setStart(a[0],a[1]); r.setEnd(b[0],b[1]+1);
+        p.cfi=sec.cfiFromRange(r);
+      }
+    }catch{}
+    try{ sec.unload(); }catch{}
+  }
+  $('loading').classList.add('hide');
+  if(cur!==me) return;
+  let placed=0, loose=0;
+  for(const it of todo){
+    const p=pending.find(x=>x.it===it);
+    const h={id:uid8(), text:(it.text||it.note||'').slice(0,2000), note:it.noteOnly?'':(it.note||''), color:it.color||COLORS.amarillo, at:Date.now(), kindle:true};
+    if(it.noteOnly){ h.text='Nota de Kindle'; h.note=it.note; }
+    if(p&&p.cfi){ h.cfi=p.cfi; placed++; } else { h.loose=true; h.kpage=it.page||''; loose++; }
+    cur.hls=[...(cur.hls||[]),h]; if(h.cfi) drawHl(h);
+  }
+  saveMeta(cur); renderNav();
+  const skipped=items.length-todo.length;
+  dialog({title:'Notas de Kindle importadas',html:`<p class="muted">${placed} subrayados colocados en su sitio.${loose?` ${loose} no se encontraron igual en este libro (otra edición o traducción); están en la lista como «sin ubicar».`:''}${skipped?` ${skipped} ya estaban.`:''}</p>`,buttons:[{label:'Vale',value:null,cls:'pri'}]});
+}
+$('kin-file').onchange=e=>{ const f=e.target.files[0]; if(f) kindleImport(f); };
+
 /* ---------- lector ---------- */
 let cur=null, book=null, rend=null, pdf=null, pdfPage=1, chromeOn=false, selCfi=null, selText='';
 async function openBook(id){
@@ -963,16 +1073,18 @@ function renderNav(){
     const cc=B.querySelector('.cur'); if(cc) setTimeout(()=>cc.scrollIntoView({block:'center'}),30);
   } else {
     const hl=[...(cur.hls||[])].sort((a,b)=>(b.bm?1:0)-(a.bm?1:0)||b.at-a.at);
-    B.innerHTML= hl.length? hl.map(h=>`<div class="hl" data-go="${esc(h.id)}" style="--c:${esc(h.color)}">${h.bm?'<small class="kind">🔖 Marcapáginas</small>':''}<q>${esc(h.text)}</q>${h.note?`<div class="nt">${esc(h.note)}</div>`:''}<div class="act"><button data-edit="${esc(h.id)}">${h.bm?'Añadir nota':'Editar nota'}</button><button data-del="${esc(h.id)}">Borrar</button></div></div>`).join('')
-      : '<p class="muted">Aún no hay nada. Toca 🔖 arriba para poner un marcapáginas, o mantén pulsado un texto para subrayarlo.</p>';
+    B.innerHTML= '<div class="hl-tools"><button id="kin-btn">⬇ Importar notas de Kindle</button></div>' + (hl.length? hl.map(h=>`<div class="hl" data-go="${esc(h.id)}" style="--c:${esc(h.color)}">${h.bm?'<small class="kind">🔖 Marcapáginas</small>':''}${h.kindle?`<small class="kind">Kindle${h.loose?' · sin ubicar en este libro'+(h.kpage?` (pág. ${esc(h.kpage)} en Kindle)`:''):''}</small>`:''}<q>${esc(h.text)}</q>${h.note?`<div class="nt">${esc(h.note)}</div>`:''}<div class="act"><button data-edit="${esc(h.id)}">${h.bm?'Añadir nota':'Editar nota'}</button><button data-del="${esc(h.id)}">Borrar</button></div></div>`).join('')
+      : '<p class="muted">Aún no hay nada. Toca 🔖 arriba para poner un marcapáginas, o mantén pulsado un texto para subrayarlo.</p>');
   }
 }
 $('nav-body').addEventListener('click',async e=>{
+  if(e.target.closest('#kin-btn')){ $('kin-file').value=''; $('kin-file').click(); return; }
   const a=e.target.closest('[data-href]'); if(a){ startBrowse(); rend.display(a.dataset.href); $('sheet-nav').classList.add('hide'); hideChrome(); return; }
   const ap=e.target.closest('[data-page]'); if(ap&&pdf){ startBrowse(); pdfPage=Number(ap.dataset.page); renderPdf(); $('sheet-nav').classList.add('hide'); hideChrome(); return; }
   const ed=e.target.closest('[data-edit]'); if(ed){ e.stopPropagation(); await editHl(ed.dataset.edit); return renderNav(); }
   const de=e.target.closest('[data-del]'); if(de){ e.stopPropagation(); const h=cur.hls.find(x=>x.id===de.dataset.del); const ok=await dialog({title:'¿Borrar esta nota?',buttons:[{label:'Cancelar',value:false},{label:'Borrar',value:true,cls:'dang'}]}); if(!ok) return; cur.hls=cur.hls.filter(x=>x.id!==h.id); if(h.cfi&&rend){ try{ rend.annotations.remove(h.cfi,'highlight'); }catch{} } saveMeta(cur); return renderNav(); }
   const g=e.target.closest('[data-go]'); if(g){ const h=cur.hls.find(x=>x.id===g.dataset.go); if(!h) return;
+    if(h.loose){ if(pdf&&h.kpage&&/^\d+$/.test(h.kpage)){ startBrowse(); pdfPage=Math.min(pdf.numPages,Number(h.kpage)); renderPdf(); $('sheet-nav').classList.add('hide'); hideChrome(); } else toast('Esta nota de Kindle no se encontró en el texto de este libro'); return; }
     startBrowse();
     if(rend&&tmode&&h.bcfi) rend.display(h.bcfi); else if(rend&&(h.cfi||!tmode)) rend.display(h.cfi||h.mark); else if(rend&&tmode&&h.mark&&cur.tmap){ const ci=cur.tmap[h.mark-1]; rend.display(`c${ci}.xhtml#p${h.mark}`); } else if(pdf&&h.cfi){ $('sheet-nav').classList.add('hide'); return switchView('text',h.cfi); } else if(pdf&&h.mark){ pdfPage=h.mark; renderPdf(); }
     $('sheet-nav').classList.add('hide'); hideChrome(); }

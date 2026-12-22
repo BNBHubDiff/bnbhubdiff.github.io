@@ -40,6 +40,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .chip.add{color:var(--mute);border-style:dashed}
 .ck{display:flex;align-items:center;gap:10px;min-height:44px;font-size:16px;border-bottom:1px solid var(--line)}.ck input{width:20px;height:20px;accent-color:var(--ink)}
 .hl-cols{display:flex;gap:10px;margin:4px 0 12px}.hdot{width:40px;height:40px;min-width:40px;border-radius:50%;border:2px solid transparent}.hdot[aria-pressed=true]{border-color:var(--ink);box-shadow:0 0 0 2px var(--bg) inset}
+.hl-tools{display:flex;gap:8px;margin:4px 0 8px}.hl-tools button{border:1px dashed color-mix(in srgb,var(--pi) 30%,transparent);padding:0 14px;font-size:14px;color:var(--pi)}
 .toc a.cur{font-weight:600;color:var(--acc)}.toc a.mat{color:var(--pm);font-size:14px}.toc a[data-page]{display:flex;justify-content:space-between;gap:10px}.toc a small{color:var(--pm);flex:none}
 #search{width:100%;margin:14px 0 6px;padding:11px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);font-size:16px}
 #cont{display:flex;gap:16px;align-items:center;margin:18px 0 8px;padding:16px;border-radius:16px;background:var(--card);text-align:start;width:100%}
@@ -117,6 +118,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
   <small>La app solo puede ver los archivos que ella misma guarda en tu Drive.</small>
 </section>
 <button id="fab"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Añadir libro</button>
+<input id="kin-file" type="file" accept=".txt,.html,.htm,text/plain,text/html" class="hide">
 <input id="file" type="file" accept=".epub,.pdf,application/epub+zip,application/pdf" multiple class="hide">
 
 <!-- ============ LECTOR ============ -->
