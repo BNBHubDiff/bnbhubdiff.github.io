@@ -898,7 +898,16 @@ let chList=[], curCh=-1;
 const MATTER=/^\s*(cover|portada|cubierta|title(\s*page)?|half[-\s]?title|t[ií]tulo|p[aá]gina de t[ií]tulo|copyright|cr[eé]ditos|derechos|legal|dedication|dedicatoria|epigraph|ep[ií]grafe|(table\s+of\s+)?contents|[ií]ndice|contenidos?|sumario|also\s+by|other\s+(books|titles)|otros\s+(libros|t[ií]tulos)|del\s+mismo\s+autor|de\s+la\s+misma\s+autora|praise|elogios|acknowledg(e)?ments?|agradecimientos?|about\s+the\s+authors?|sobre\s+(el|la|los)\s+autor(a|es)?|acerca\s+de(l|\s+la)\s+autor(a)?|meet\s+the\s+author|biograf[ií]a|author'?s'?\s+note|a\s+note\s+(from|on|to)|nota\s+(de\s+la\s+autora|del\s+autor|de\s+los\s+autores|para\s+el\s+lector|sobre)|glossary|glosario|maps?|mapas?|pronunciation|gu[ií]a\s+de\s+pronunciaci[oó]n|dramatis\s+personae|cast\s+of\s+characters|personajes|newsletter|discover\s+more|sneak\s+peek|excerpt|extracto|avance|teaser|bonus|reading\s+group|book\s+club|discussion\s+questions|gu[ií]a\s+de\s+lectura|start\s+reading|inicio|oceanofpdf|landmarks?)\b/i;
 const PART=/^\s*(part|parte|book|libro)\s+([ivxlcdm]+|\d+|one|two|three|four|five|six|seven|eight|nine|ten|uno|dos|tres|cuatro|cinco|primer[ao]?|segund[ao]|tercer[ao]?|cuart[ao]|quint[ao])\b/i;
 let chTotal=0;
-function numberChapters(){ let k=0; chList.forEach(c=>{ c.num=(MATTER.test(c.title)||PART.test(c.title))?0:++k; }); chTotal=k; }
+const STORY=/^\s*((cap[ií]tulo|chapter|cap\.|ch\.)\s*[0-9a-záéíóúñ]+|\d+\.?(\s|$)|[ivxlcdm]+\.?(\s|$)|pr[oó]logo|prologue|ep[ií]logo|epilogue|interludio|interlude|pre[aá]mbulo)/i;
+const EXTRA=/\b(extra|bonus|adicional)\b/i;
+function numberChapters(){
+  const bt=normStr((cur&&cur.title)||''), au=normStr((cur&&cur.author)||'').split(' ').filter(w=>w.length>3);
+  const other=c=>{ const t=normStr(c.title); return MATTER.test(c.title)||PART.test(c.title)||(bt&&(t===bt||bt.startsWith(t)||t.startsWith(bt)))||/^(sobre|about|acerca)\b/i.test(c.title)||(au.length&&au.some(w=>t.includes(w))&&!STORY.test(c.title)); };
+  const cand=chList.filter(c=>!other(c));
+  const story=cand.filter(c=>STORY.test(c.title));
+  const strict= story.length>=3 && story.length>=cand.length*0.6;
+  let k=0; chList.forEach(c=>{ const ok= strict? (STORY.test(c.title)&&!EXTRA.test(c.title)&&!other(c)) : !other(c); c.num= ok? ++k : 0; }); chTotal=k;
+}
 function niceTitle(t){ t=String(t||'').trim(); if(t.length>3&&t===t.toUpperCase()&&/[A-ZÁÉÍÓÚÑ]/.test(t)) t=t.toLowerCase().replace(/(^|[\s\-—:(«"“])([a-záéíóúñü])/g,(m,a,b)=>a+b.toUpperCase()); return t; }
 function buildEpubChapters(){
   chList=[];
@@ -918,7 +927,8 @@ function pdfChapter(page){ let r=-1; chList.forEach((c,i)=>{ if(c.page<=page) r=
 function showChapter(i, info, p){
   curCh=i; info=info||{};
   const c=chList[i];
-  const label= c? niceTitle(c.title)+(c.num&&chTotal>1?` · ${c.num} de ${chTotal}`:'') : '';
+  const tt=c?niceTitle(c.title):'', same=c&&c.num&&Number((tt.match(/^(?:cap[ií]tulo|chapter)\s+(\d+)$/i)||[])[1])===c.num;
+  const label= c? (same? `${tt} de ${chTotal}` : tt+(c.num&&chTotal>1?` · ${c.num} de ${chTotal}`:'')) : '';
   const pg= info.pageTot&&info.pageCur? `${info.approx?'≈ ':''}pág. ${info.pageCur} de ${info.pageTot}` : info.pageTot? `${info.approx?'≈ ':''}${info.pageTot} pág.` : '';
   const pc= p!=null? Math.round(p*100)+'%' : '';
   $('rd-loc').textContent=label||pg; $('rd-pct').textContent=[label?pg:'',pc].filter(Boolean).join(' · ');
