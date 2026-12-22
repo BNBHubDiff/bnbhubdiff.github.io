@@ -876,6 +876,7 @@ async function openEpub(buf, target){
   book.ready.then(async()=>{
     if(me[LOCS]){ try{ book.locations.load(me[LOCS]); }catch{} }
     else { await book.locations.generate(1600); me[LOCS]=book.locations.save(); idbPutMeta(me); }
+    if(cur===me) numberChapters();
     const l=rend && rend.currentLocation(); if(l&&l.start) onRelocated(l);
   });
 }
@@ -895,18 +896,38 @@ function onRelocated(loc){
 /* capítulos */
 let chList=[], curCh=-1;
 /* qué cuenta como capítulo: sí prólogo, capítulos y epílogo; no portada, copyright, dedicatoria, agradecimientos, sobre el autor… */
-const MATTER=/^\s*(cover|portada|cubierta|title(\s*page)?|half[-\s]?title|t[ií]tulo|p[aá]gina de t[ií]tulo|copyright|cr[eé]ditos|derechos|legal|dedication|dedicatoria|epigraph|ep[ií]grafe|(table\s+of\s+)?contents|[ií]ndice|contenidos?|sumario|also\s+by|other\s+(books|titles)|otros\s+(libros|t[ií]tulos)|del\s+mismo\s+autor|de\s+la\s+misma\s+autora|praise|elogios|acknowledg(e)?ments?|agradecimientos?|about\s+the\s+authors?|sobre\s+(el|la|los)\s+autor(a|es)?|acerca\s+de(l|\s+la)\s+autor(a)?|meet\s+the\s+author|biograf[ií]a|author'?s'?\s+note|a\s+note\s+(from|on|to)|nota\s+(de\s+la\s+autora|del\s+autor|de\s+los\s+autores|para\s+el\s+lector|sobre)|glossary|glosario|maps?|mapas?|pronunciation|gu[ií]a\s+de\s+pronunciaci[oó]n|dramatis\s+personae|cast\s+of\s+characters|personajes|newsletter|discover\s+more|sneak\s+peek|excerpt|extracto|avance|teaser|bonus|reading\s+group|book\s+club|discussion\s+questions|gu[ií]a\s+de\s+lectura|start\s+reading|inicio|oceanofpdf|landmarks?)\b/i;
+const MATTER=/^\s*(cover|portada|cubierta|title(\s*page)?|half[-\s]?title|t[ií]tulo|p[aá]gina de t[ií]tulo|copyright|cr[eé]ditos|derechos|legal|dedication|dedicatoria|epigraph|ep[ií]grafe|(table\s+of\s+)?contents|[ií]ndice|contenidos?|sumario|also\s+by|other\s+(books|titles)|otros\s+(libros|t[ií]tulos)|del\s+mismo\s+autor|de\s+la\s+misma\s+autora|praise|elogios|acknowledg(e)?ments?|agradecimientos?|about\s+the\s+authors?|sobre\s+(el|la|los)\s+autor(a|es)?|acerca\s+de(l|\s+la)\s+autor(a)?|meet\s+the\s+author|biograf[ií]a|author'?s'?\s+note|a\s+note\s+(from|on|to)|nota\s+(de\s+la\s+autora|del\s+autor|de\s+los\s+autores|para\s+el\s+lector|sobre)|glossary|glosario|maps?|mapas?|pronunciation|gu[ií]a\s+de\s+pronunciaci[oó]n|dramatis\s+personae|cast\s+of\s+characters|personajes|newsletter|discover\s+more|sneak\s+peek|excerpt|extracto|avance|teaser|bonus|reading\s+group|book\s+club|discussion\s+questions|gu[ií]a\s+de\s+lectura|start\s+reading|inicio|oceanofpdf|landmarks?|playlist|banda\s+sonora|soundtrack|jerarqu[ií]a|[aá]rbol\s+geneal[oó]gico|family\s+tree|ap[eé]ndices?|appendix|cronolog[ií]a|timeline|extras?|contenido\s+(extra|adicional)|preview|adelanto|lee\s+(un|el)\s+(fragmento|primer)|keep\s+reading|sigue\s+leyendo|content\s+warning|aviso\s+de\s+contenido|trigger\s+warning|advertencia)\b/i;
 const PART=/^\s*(part|parte|book|libro)\s+([ivxlcdm]+|\d+|one|two|three|four|five|six|seven|eight|nine|ten|uno|dos|tres|cuatro|cinco|primer[ao]?|segund[ao]|tercer[ao]?|cuart[ao]|quint[ao])\b/i;
 let chTotal=0;
 const STORY=/^\s*((cap[ií]tulo|chapter|cap\.|ch\.)\s*[0-9a-záéíóúñ]+|\d+\.?(\s|$)|[ivxlcdm]+\.?(\s|$)|pr[oó]logo|prologue|ep[ií]logo|epilogue|interludio|interlude|pre[aá]mbulo)/i;
 const EXTRA=/\b(extra|bonus|adicional)\b/i;
+/* tamaño aproximado de cada sección del índice (para distinguir capítulos de páginas sueltas) */
+function chapterSizes(){
+  try{
+    if(pdf||chList.some(c=>c.page)) { return chList.map((c,i)=>{ const nx=chList.slice(i+1).find(x=>x.page>c.page); return nx? nx.page-c.page : ((cur.pages||c.page)-c.page+1); }); }
+    const L=book&&book.locations&&book.locations._locations; if(!L||!L.length) return null;
+    const per={}; for(const cfi of L){ const m=String(cfi).match(/epubcfi\(\/6\/(\d+)/); if(m){ const k=Number(m[1])/2-1; per[k]=(per[k]||0)+1; } }
+    const share={}; chList.forEach(c=>{ share[c.idx]=(share[c.idx]||0)+1; });
+    return chList.map((c,i)=>{ let tot=0; const nx=chList.slice(i+1).find(x=>x.idx>c.idx); const end=nx?nx.idx:c.idx+1; for(let k=c.idx;k<end;k++) tot+=per[k]||0; return Math.max(tot/(share[c.idx]||1),0.2); });
+  }catch{ return null; }
+}
 function numberChapters(){
   const bt=normStr((cur&&cur.title)||''), au=normStr((cur&&cur.author)||'').split(' ').filter(w=>w.length>3);
   const other=c=>{ const t=normStr(c.title); return MATTER.test(c.title)||PART.test(c.title)||(bt&&(t===bt||bt.startsWith(t)||t.startsWith(bt)))||/^(sobre|about|acerca)\b/i.test(c.title)||(au.length&&au.some(w=>t.includes(w))&&!STORY.test(c.title)); };
   const cand=chList.filter(c=>!other(c));
   const story=cand.filter(c=>STORY.test(c.title));
   const strict= story.length>=3 && story.length>=cand.length*0.6;
-  let k=0; chList.forEach(c=>{ const ok= strict? (STORY.test(c.title)&&!EXTRA.test(c.title)&&!other(c)) : !other(c); c.num= ok? ++k : 0; }); chTotal=k;
+  const okv=chList.map(c=> strict? (STORY.test(c.title)&&!EXTRA.test(c.title)&&!other(c)) : !other(c));
+  if(!strict){
+    // sin «Capítulo N»: lo corto al principio y al final del libro (mapas, playlist, extras…) no cuenta como capítulo
+    const sz=chapterSizes();
+    if(sz){ const v=sz.filter((x,i)=>okv[i]).sort((a,b)=>a-b), med=v[Math.floor(v.length/2)]||0;
+      if(med>0){ for(let i=0;i<chList.length&&(!okv[i]||sz[i]<med*0.3);i++){ okv[i]=false; } for(let i=chList.length-1;i>=0&&(!okv[i]||sz[i]<med*0.3);i--){ okv[i]=false; } }
+      // y lo «extra» al final, aunque sea largo
+      for(let i=chList.length-1;i>=0&&(!okv[i]||EXTRA.test(chList[i].title));i--) okv[i]=false;
+    }
+  }
+  let k=0; chList.forEach((c,i)=>{ c.num= okv[i]? ++k : 0; }); chTotal=k;
 }
 function niceTitle(t){ t=String(t||'').trim(); if(t.length>3&&t===t.toUpperCase()&&/[A-ZÁÉÍÓÚÑ]/.test(t)) t=t.toLowerCase().replace(/(^|[\s\-—:(«"“])([a-záéíóúñü])/g,(m,a,b)=>a+b.toUpperCase()); return t; }
 function buildEpubChapters(){
