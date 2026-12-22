@@ -203,7 +203,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==
 /* ---------- estado ---------- */
 let metas={};
 function saveMeta(m){ m.updated=Date.now(); metas[m.id]=m; idbPutMeta(m); scheduleSync(); }
-const S=Object.assign({theme:'white',font:'Literata',size:110,lh:1.6,mx:24,appTheme:''}, ls.get('lector-set',{}));
+const S=Object.assign({theme:'white',font:'Literata',size:110,lh:1.6,mx:24,appTheme:'',crop:true}, ls.get('lector-set',{}));
 function saveSet(){ ls.set('lector-set',S); }
 function applyAppTheme(){ if(S.appTheme) document.documentElement.dataset.theme=S.appTheme; else delete document.documentElement.dataset.theme; }
 applyAppTheme();
@@ -303,7 +303,7 @@ async function makeBook(buf, fname, type, extra){
       try{ await bk.ready; }catch{} try{ bk.destroy(); }catch{}
     } else {
       const doc=await pdfjsLib.getDocument({data:new Uint8Array(buf.slice(0))}).promise;
-      try{ const info=await doc.getMetadata(); if(info.info?.Title && !/^untitled$/i.test(info.info.Title)) m.title=String(info.info.Title); if(info.info?.Author) m.author=String(info.info.Author); }catch{}
+      try{ const info=await doc.getMetadata(); if(info.info?.Title && !/^(untitled|\(?anonymous\)?)$/i.test(info.info.Title)) m.title=String(info.info.Title); if(info.info?.Author) m.author=String(info.info.Author); }catch{}
       try{ m.cover=await pdfCover(doc); }catch{}
       m.pages=doc.numPages; doc.destroy();
     }
@@ -689,14 +689,44 @@ async function openPdf(buf){
   await renderPdf();
 }
 let pdfTask=null;
+/* recorte automático de márgenes blancos */
+const cropCache=new Map(); let bookCrop=null, cropDoc=null;
+async function pageBox(p){
+  const key=p.pageNumber; if(cropCache.has(key)) return cropCache.get(key);
+  const vp1=p.getViewport({scale:1}), sc=Math.min(1,320/vp1.width), vp=p.getViewport({scale:sc});
+  const c=document.createElement('canvas'); c.width=Math.ceil(vp.width); c.height=Math.ceil(vp.height);
+  const x=c.getContext('2d',{willReadFrequently:true}); x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height);
+  await p.render({canvasContext:x,viewport:vp}).promise;
+  const d=x.getImageData(0,0,c.width,c.height).data, W=c.width, H=c.height;
+  let x0=W,y0=H,x1=-1,y1=-1;
+  for(let y=0;y<H;y++){ let n=0; for(let i=0;i<W;i++){ const o=(y*W+i)*4; if(d[o]+d[o+1]+d[o+2]<690){ n++; if(i<x0)x0=i; if(i>x1)x1=i; } } if(n){ if(y<y0)y0=y; y1=y; } }
+  c.width=c.height=0;
+  const box= x1<0? null : {x0:x0/W,y0:y0/H,x1:(x1+1)/W,y1:(y1+1)/H};
+  cropCache.set(key,box); return box;
+}
+const unionBox=(a,b)=>!a?b:!b?a:{x0:Math.min(a.x0,b.x0),y0:Math.min(a.y0,b.y0),x1:Math.max(a.x1,b.x1),y1:Math.max(a.y1,b.y1)};
+async function computeBookCrop(){
+  if(cropDoc===pdf) return; cropDoc=pdf; cropCache.clear(); bookCrop=null;
+  const n=pdf.numPages, picks=[...new Set([.15,.3,.45,.6,.75,.9].map(f=>Math.min(n,Math.max(1,Math.round(f*n)))))];
+  const boxes=[]; for(const i of picks){ try{ const b=await pageBox(await pdf.getPage(i)); if(b) boxes.push(b); }catch{} }
+  if(!boxes.length) return;
+  // márgenes típicos del libro (mediana), para que el tamaño no salte de una página a otra
+  const med=k=>{ const v=boxes.map(b=>b[k]).sort((a,b)=>a-b); return v[Math.floor(v.length/2)]; };
+  bookCrop={x0:med('x0'),y0:med('y0'),x1:med('x1'),y1:med('y1')};
+}
 async function renderPdf(){
   if(!pdf||!cur) return;
   if(pdfTask){ try{ pdfTask.cancel(); }catch{} }
-  const p=await pdf.getPage(pdfPage);
+  const doc=pdf, p=await pdf.getPage(pdfPage);
   const st=$('stage'), vp1=p.getViewport({scale:1});
-  const s=Math.min(st.clientWidth/vp1.width, st.clientHeight/vp1.height);
-  const dpr=Math.min(devicePixelRatio||1,3), vp=p.getViewport({scale:s*dpr});
-  const c=$('pdfc'); c.width=vp.width; c.height=vp.height; c.style.width=(vp.width/dpr)+'px'; c.style.height=(vp.height/dpr)+'px';
+  let box={x0:0,y0:0,x1:1,y1:1};
+  if(S.crop){ try{ await computeBookCrop(); const pb=await pageBox(p); if(pb) box=unionBox(bookCrop,pb); }catch{} if(pdf!==doc) return;
+    const pad=0.012; box={x0:Math.max(0,box.x0-pad),y0:Math.max(0,box.y0-pad),x1:Math.min(1,box.x1+pad),y1:Math.min(1,box.y1+pad)}; }
+  const bw=(box.x1-box.x0)*vp1.width, bh=(box.y1-box.y0)*vp1.height;
+  const s=Math.min(st.clientWidth/bw, st.clientHeight/bh);
+  const dpr=Math.min(devicePixelRatio||1,3), sc=s*dpr;
+  const vp=p.getViewport({scale:sc, offsetX:-box.x0*vp1.width*sc, offsetY:-box.y0*vp1.height*sc});
+  const c=$('pdfc'); c.width=Math.round(bw*sc); c.height=Math.round(bh*sc); c.style.width=(bw*s)+'px'; c.style.height=(bh*s)+'px';
   pdfTask=p.render({canvasContext:c.getContext('2d'),viewport:vp});
   try{ await pdfTask.promise; }catch{}
   pdfTask=null;
@@ -797,7 +827,7 @@ function renderSet(){
   const sw=Object.entries(THEMES).map(([k,[bg,fg]])=>`<button class="sw" style="background:${bg};color:${fg};border:1px solid #8884" data-k="theme" data-v="${k}" aria-pressed="${S.theme===k}">${{white:'Blanco',sepia:'Sepia',night:'Noche',black:'Negro'}[k]}</button>`).join('');
   $('set-body').innerHTML=`
    <h4>Tema</h4><div class="seg">${sw}</div>
-   ${pdf?'<p class="muted" style="margin-top:16px">En la página original la letra no se puede cambiar. Pulsa «Texto» arriba para leer con tu tamaño y tipo de letra.</p>':`
+   ${pdf?`<h4>Página</h4><div class="seg"><button data-k="crop" data-v="1" aria-pressed="${S.crop}">Recortar márgenes</button><button data-k="crop" data-v="0" aria-pressed="${!S.crop}">Página completa</button></div><p class="muted" style="margin-top:12px">Para elegir tamaño y tipo de letra, pulsa «Texto» arriba: el texto se recoloca a tu pantalla.</p>`:`
    <h4>Tamaño de letra · ${S.size}%</h4><div class="seg"><button data-k="size" data-v="-10" style="font-size:14px">A−</button><button data-k="size" data-v="10" style="font-size:22px">A+</button></div>
    <h4>Tipo de letra</h4><div class="seg">${Object.keys(FONTS).map(f=>`<button data-k="font" data-v="${f}" aria-pressed="${S.font===f}" style="font-family:${FONTS[f]||'inherit'}">${f==='Original'?'Del libro':f}</button>`).join('')}</div>
    <h4>Interlineado</h4><div class="seg">${[[1.35,'Compacto'],[1.6,'Normal'],[1.9,'Amplio']].map(([v,l])=>`<button data-k="lh" data-v="${v}" aria-pressed="${S.lh==v}">${l}</button>`).join('')}</div>`}
@@ -806,7 +836,7 @@ function renderSet(){
 $('set-body').addEventListener('click',e=>{
   const b=e.target.closest('[data-k]'); if(!b) return; const k=b.dataset.k, v=b.dataset.v;
   if(k==='size') S.size=Math.max(70,Math.min(220,S.size+Number(v)));
-  else if(k==='lh'||k==='mx') S[k]=Number(v); else S[k]=v;
+  else if(k==='lh'||k==='mx') S[k]=Number(v); else if(k==='crop') S.crop=v==='1'; else S[k]=v;
   saveSet(); applyReaderLook(); renderSet();
 });
 
