@@ -394,7 +394,7 @@ async function pickFromDrive(){
   const picker=new P.PickerBuilder()
     .addView(view)
     .enableFeature(P.Feature.MULTISELECT_ENABLED)
-    .setOAuthToken(token).setDeveloperKey(API_KEY).setAppId(APP_ID)
+    .setOAuthToken(token).setDeveloperKey(API_KEY).setAppId(APP_ID).setOrigin(location.origin)
     .setLocale('es').setTitle('Elige libros EPUB o PDF')
     .setSize(Math.min(1051,innerWidth-10),Math.min(650,innerHeight-10))
     .setCallback(async d=>{
